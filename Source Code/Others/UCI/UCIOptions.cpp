@@ -42,8 +42,8 @@ void UCIOptions::initialize()
     {
         "BookMoves",
         UCIOptionType::Check,
-        "false",
-        "false"
+        "true",
+        "true"
     });
 }
 

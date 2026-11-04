@@ -12,10 +12,6 @@
 
 #include <string>
 #include <vector>
-#include <thread>
-#include <atomic>
-
-#include "Board.h"
 
 class UCI
 {
@@ -30,17 +26,7 @@ public:
 
     static bool isDebugMode();
 
-    static uint64_t perft(Board& board, int depth);
-
 private:
-
-    // Wątek przeszukujący - pozwala na przerywanie searchu (komenda
-    // "stop") bez blokowania głównej pętli UCI.
-    static std::thread searchThread;
-    static std::atomic<bool> searchActive;
-    static std::atomic<bool> searchStarted;
-
-    static Board board;
 
     static void commandUCI();
 
@@ -50,8 +36,6 @@ private:
 
     static void commandGo(
         const std::vector<std::string>& tokens);
-
-    static void commandSaw();
 
     static void commandStop();
 
@@ -63,13 +47,9 @@ private:
     static void commandDebug(
     const std::vector<std::string>& tokens);
 
-    static void commandBook(
-        const std::vector<std::string>& tokens);
-
     static void commandRegister(
         const std::vector<std::string>& tokens);
 
 static void commandPonderHit();
 
-    static bool debugMode;
 };

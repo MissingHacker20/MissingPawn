@@ -1,16 +1,14 @@
 #include <iostream>
 
-#include "Others/UCI/UCI.h"
+#include "Others/InterfaceSelector.h"
 #include "Move/AttackTables.h"
 
-int main()
+int main(int argc, char* argv[])
 {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
 
     AttackTables::initAttackTables();
 
-    UCI::run();
-
-    return 0;
+    return InterfaceSelector::run(argc, argv);
 }

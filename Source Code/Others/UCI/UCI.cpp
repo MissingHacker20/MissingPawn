@@ -9,21 +9,15 @@
  */
 
 #include "Others/UCI/UCI.h"
+#include "Others/EngineController.h"
+#include "Others/EngineState.h"
 #include "Others/TimeManager.h"
 #include "Others/UCI/UCIOptions.h"
 #include "Engine/Search.h"
-#include "Engine/KillerMoves.h"
-#include "Engine/HistoryHeuristic.h"
-#include "Game/Fen.h"
-#include "Game/GameHistory.h"
 #include "Others/UCI/UCIParser.h"
 #include "Others/UCI/UCIPositionParser.h"
 #include "Others/UCI/UCIOptionParser.h"
 #include "OpeningBooks/OpeningBooks.h"
-#include "Move/AttackTables.h"
-#include "Move/MoveGenerator.h"
-#include "Move/MoveValidator.h"
-#include "Rate/Evaluation.h"
 
 #include <algorithm>
 #include <cctype>
@@ -31,147 +25,14 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
-#include <thread>
 
 namespace
 {
-    char pieceLetter(Piece piece)
-    {
-        switch (piece)
-        {
-        case Piece::WhitePawn:
-        case Piece::BlackPawn:
-            return 'P';
-        case Piece::WhiteKnight:
-        case Piece::BlackKnight:
-            return 'N';
-        case Piece::WhiteBishop:
-        case Piece::BlackBishop:
-            return 'B';
-        case Piece::WhiteRook:
-        case Piece::BlackRook:
-            return 'R';
-        case Piece::WhiteQueen:
-        case Piece::BlackQueen:
-            return 'Q';
-        case Piece::WhiteKing:
-        case Piece::BlackKing:
-            return 'K';
-        default:
-            return '?';
-        }
-    }
-
-    char promotionLetter(MoveFlag flag)
-    {
-        switch (flag)
-        {
-        case MoveFlag::PromotionKnight:
-        case MoveFlag::PromotionCaptureKnight:
-            return 'N';
-        case MoveFlag::PromotionBishop:
-        case MoveFlag::PromotionCaptureBishop:
-            return 'B';
-        case MoveFlag::PromotionRook:
-        case MoveFlag::PromotionCaptureRook:
-            return 'R';
-        case MoveFlag::PromotionQueen:
-        case MoveFlag::PromotionCaptureQueen:
-            return 'Q';
-        default:
-            return 0;
-        }
-    }
-
-    bool isPromotion(MoveFlag flag)
-    {
-        return promotionLetter(flag) != 0;
-    }
-
-    std::string sawMoveText(Board &board, const Move &move)
-    {
-        std::string text;
-        if (move.flag == MoveFlag::KingCastle)
-            text = "O-O";
-        else if (move.flag == MoveFlag::QueenCastle)
-            text = "O-O-O";
-        else
-        {
-            text = squareToString(move.to);
-            if (move.capturedPiece != Piece::None || move.flag == MoveFlag::EnPassant)
-                text += 'x';
-            if (isPromotion(move.flag))
-                text += promotionLetter(move.flag);
-            if (move.flag == MoveFlag::EnPassant)
-                text += "Ep";
-        }
-
-        UndoInfo undo;
-        board.makeMove(move, undo);
-        if (MoveValidator::isKingInCheck(board, board.getSideToMove()))
-            text += '+';
-        board.undoMove(move, undo);
-        return text;
-    }
-}
-
-Board UCI::board;
-
-bool UCI::debugMode = false;
-
-std::thread UCI::searchThread;
-std::atomic<bool> UCI::searchActive{false};
-std::atomic<bool> UCI::searchStarted{false};
-
-// Globalna książka otwarć
-static std::vector<PolyglotBookEntry> g_openingBook;
-static bool g_openingBookEnabled = true;
-static int g_openingBookMaxPly = 0;
-static int g_openingBookPhysicalMaxPly = 0;
-
-uint64_t UCI::perft(Board &board, int depth)
-{
-    if (depth == 0)
-        return 1;
-
-    MoveList moves;
-    MoveGenerator::generateMoves(board, moves, MoveValidator::CheckInfo{});
-    uint64_t nodes = 0;
-    for (int i = 0; i < moves.size(); ++i)
-    {
-        UndoInfo undo;
-        board.makeMove(moves[i], undo);
-        nodes += UCI::perft(board, depth - 1);
-        board.undoMove(moves[i], undo);
-    }
-    return nodes;
-}
-
-namespace
-{
-    void perftDivide(Board &board, int depth)
-    {
-        if (depth == 0)
-        {
-            std::cout << "info string divide total 1" << std::endl;
-            return;
-        }
-
-        MoveList moves;
-        MoveGenerator::generateMoves(board, moves, MoveValidator::CheckInfo{});
-        uint64_t total = 0;
-        for (int i = 0; i < moves.size(); ++i)
-        {
-            UndoInfo undo;
-            board.makeMove(moves[i], undo);
-            const uint64_t nodes = UCI::perft(board, depth - 1);
-            board.undoMove(moves[i], undo);
-            total += nodes;
-            std::cout << "info string divide " << moves[i].toUCI()
-                      << " nodes " << nodes << std::endl;
-        }
-        std::cout << "info string divide total " << total << std::endl;
-    }
+Board& board = EngineState::instance().board;
+bool& debugMode = EngineState::instance().debugMode;
+std::vector<PolyglotBookEntry>& g_openingBook = EngineState::instance().openingBook;
+bool& g_openingBookEnabled = EngineState::instance().openingBookEnabled;
+int& g_openingBookMaxPly = EngineState::instance().openingBookMaxPly;
 }
 
 bool UCI::executeCommand(
@@ -192,7 +53,7 @@ bool UCI::executeCommand(
     // Podczas trwającego searchu ignorujemy komendy, które modyfikują
     // planszę / tablice (wyścigi danych z wątkiem przeszukującym).
     // "go" jest ignorowane, by nie uruchamiać drugiego wątku searchu.
-    if (searchActive &&
+    if (EngineController::instance().isSearchActive() &&
         (commandName == "position" ||
          commandName == "setoption" ||
          commandName == "ucinewgame" ||
@@ -224,91 +85,18 @@ bool UCI::executeCommand(
     {
         std::string errorMessage;
         if (UCIPositionParser::parse(board, tokens, errorMessage))
+        {
+            EngineController::instance().clearMoveHistory();
             std::cout << "info string Position updated." << std::endl;
+        }
         else
             std::cout << "info string position error: " << errorMessage << std::endl;
-        return true;
-    }
-
-    if (commandName == "perft")
-    {
-        if (tokens.size() < 2 || tokens.size() > 3 || (tokens.size() == 3 && tokens[2] != "divide"))
-        {
-            std::cout << "info string Usage: perft <depth 0..8> [divide]" << std::endl;
-        }
-        else
-        {
-            try
-            {
-                size_t parsed = 0;
-                const int depth = std::stoi(tokens[1], &parsed);
-                if (parsed != tokens[1].size() || depth < 0 || depth > 8)
-                    throw std::out_of_range("depth");
-                Board testBoard = board;
-                const auto start = std::chrono::steady_clock::now();
-                if (tokens.size() == 3)
-                {
-                    perftDivide(testBoard, depth);
-                    return true;
-                }
-                const uint64_t nodes = UCI::perft(testBoard, depth);
-                const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                         std::chrono::steady_clock::now() - start)
-                                         .count();
-                const uint64_t nps = elapsed > 0
-                                         ? nodes * 1000 / static_cast<uint64_t>(elapsed)
-                                         : 0;
-                std::cout << "info string perft depth " << depth
-                          << " nodes " << nodes
-                          << " time " << elapsed
-                          << " nps " << nps << std::endl;
-            }
-            catch (const std::exception &)
-            {
-                std::cout << "info string Invalid perft depth; expected an integer from 0 to 8." << std::endl;
-            }
-        }
-        return true;
-    }
-
-    if (commandName == "eval" || commandName == "evalpos")
-    {
-        if (tokens.size() != 1)
-        {
-            std::cout << "info string eval error: this command takes no arguments." << std::endl;
-            return true;
-        }
-        const int whiteScore = Evaluation::evaluate(board);
-        const int sideScore = board.getSideToMove() == ChessColor::White ? whiteScore : -whiteScore;
-        const auto printSigned = [](int value)
-        {
-            if (value > 0)
-                std::cout << '+';
-            std::cout << value;
-        };
-        std::cout << "info string eval (white, mP): ";
-        printSigned(whiteScore);
-        std::cout << std::endl
-                  << "info string eval (side to move, mP): ";
-        printSigned(sideScore);
-        std::cout << std::endl;
         return true;
     }
 
     if (commandName == "go")
     {
         commandGo(tokens);
-        return true;
-    }
-
-    if (commandName == "saw")
-    {
-        if (tokens.size() != 1)
-        {
-            std::cout << "info string saw error: this command takes no arguments." << std::endl;
-            return true;
-        }
-        commandSaw();
         return true;
     }
 
@@ -347,25 +135,9 @@ bool UCI::executeCommand(
         return true;
     }
 
-    if (commandName == "debug" || commandName == "debugon" || commandName == "debugoff")
+    if (commandName == "debug")
     {
-        std::vector<std::string> debugTokens = tokens;
-        if (commandName == "debugon")
-        {
-            debugTokens = {"debug", "on"};
-        }
-        else if (commandName == "debugoff")
-        {
-            debugTokens = {"debug", "off"};
-        }
-
-        commandDebug(debugTokens);
-        return true;
-    }
-
-    if (commandName == "book")
-    {
-        commandBook(tokens);
+        commandDebug(tokens);
         return true;
     }
 
@@ -381,30 +153,15 @@ bool UCI::executeCommand(
         return true;
     }
 
-    if (commandName == "help")
-    {
-        std::cout << "info string Supported commands: uci, isready, position, perft, eval, evalpos, go, saw, stop, ucinewgame, setoption, debug, book, ponderhit, register, quit" << std::endl;
-        return true;
-    }
-
     std::cout << "info string Unknown command: " << tokens[0] << std::endl;
     return true;
 }
 
 void UCI::run()
 {
-    UCIOptions::initialize();
-
-    // Wczytaj książkę Polyglot z katalogu silnika lub jego podkatalogu.
-    if (!loadOpeningBook("Source Code/OpeningBooks/DCbook_large.bin", g_openingBook) &&
-        !loadOpeningBook("OpeningBooks/DCbook_large.bin", g_openingBook))
-    {
-        std::cerr << "info string Could not load opening book DCbook_large.bin." << std::endl;
-    }
-    g_openingBookPhysicalMaxPly = getOpeningBookMaxFullmove(g_openingBook);
-    // Use the book's actual coverage by default, while allowing `book depth`
-    // to restrict it to a shallower line.
-    g_openingBookMaxPly = g_openingBookPhysicalMaxPly;
+    const std::string initializationError = EngineController::instance().initialize();
+    if (!initializationError.empty())
+        std::cerr << "info string " << initializationError << std::endl;
 
     std::string command;
 
@@ -422,16 +179,12 @@ void UCI::run()
     // the worker may not yet have counted its first node (or may be waiting
     // on a finite depth/time limit), and joining it without cancellation can
     // make EOF hang indefinitely for "go infinite".
-    if (searchThread.joinable())
-    {
-        TimeManager::stop();
-        searchThread.join();
-    }
+    EngineController::instance().stopSearch();
 }
 
 void UCI::commandUCI()
 {
-    std::cout << "id name MissingPawn v3" << std::endl;
+    std::cout << "id name MissingPawn v4" << std::endl;
     std::cout << "id author Kacper Wieczorek" << std::endl;
     std::cout << "option name Hash type spin default 64 min 1 max 4096" << std::endl;
     std::cout << "option name Ponder type check default false" << std::endl;
@@ -448,11 +201,7 @@ void UCI::commandQuit()
 {
     // UCI wymaga natychmiastowego zakończenia wyszukiwania przed wyjściem.
     // Jest to szczególnie ważne dla "go infinite", gdzie nie ma limitu czasu.
-    if (searchThread.joinable())
-    {
-        TimeManager::stop();
-        searchThread.join();
-    }
+    EngineController::instance().stopSearch();
 }
 
 void UCI::commandGo(
@@ -476,7 +225,8 @@ void UCI::commandGo(
         Move bookMove = getOpeningBookMove(g_openingBook, board, g_openingBookMaxPly);
         if (bookMove.from != Square::None)
         {
-            std::cout << "info string Bookmove was played" << std::endl;
+            std::cout << "info string Bookmove "
+                      << bookMove.toUCI() << " at search depth 0." << std::endl;
             std::cout << "bestmove " << bookMove.toUCI() << std::endl;
             return;
         }
@@ -529,10 +279,6 @@ void UCI::commandGo(
     Search::setPonder(
         params.ponder);
 
-    //--------------------------------------------------
-    // Oblicz limit czasu na ten ruch
-    //--------------------------------------------------
-    //
     // WAŻNE: limit czasu (z wtime/btime) ustawiamy TYLKO wtedy, gdy nie
     // podano jawnej głębokości (depth). W przeciwnym razie "go depth N"
     // zostało by przerwane po upływie czasu, zanim osiągnie żądaną głębokość
@@ -578,9 +324,7 @@ void UCI::commandGo(
         depth = TimeManager::calculateDepthFromTime(board, side);
     }
 
-    //--------------------------------------------------
     // Wyszukiwanie mata (go mate N)
-    //--------------------------------------------------
 
     if (params.mateDepth > 0)
     {
@@ -599,79 +343,54 @@ void UCI::commandGo(
                   << std::endl;
     }
 
-    //--------------------------------------------------
-    // Uruchom search w osobnym wątku, by główna pętla UCI mogła
-    // w każdej chwili przyjąć komendę "stop" (i ją obsłużyć).
-    // findBestMove sam wypisuje "bestmove ..." na stdout.
-    //--------------------------------------------------
-    if (searchThread.joinable())
-    {
-        searchThread.join();
-    }
-
-    searchActive = true;
-    searchStarted = false;
-    searchThread = std::thread([depth]()
-                               {
-        UCI::searchStarted = true;
-        Search::findBestMove(UCI::board, depth);
-        UCI::searchActive = false; });
-
-    // Poczekaj aż wątek searchu faktycznie się uruchomi (ustawi searchStarted),
-    // by uniknąć wyścigu z komendami "stop"/"quit" przychodzącymi natychmiast po "go".
-    while (!UCI::searchStarted.load(std::memory_order_acquire))
-    {
-        std::this_thread::sleep_for(std::chrono::microseconds(100));
-    }
-}
-
-void UCI::commandSaw()
-{
-    MoveList moves;
-    MoveGenerator::generateMoves(board, moves, MoveValidator::CheckInfo{});
-    if (moves.size() == 0)
-    {
-        const bool inCheck = MoveValidator::isKingInCheck(board, board.getSideToMove());
-        std::cout << "info string saw: no legal moves ("
-                  << (inCheck ? "checkmate" : "stalemate") << ")." << std::endl;
-        return;
-    }
-
-    for (int i = 0; i < moves.size(); ++i)
-    {
-        const Move &first = moves[i];
-        bool alreadyPrinted = false;
-        for (int j = 0; j < i; ++j)
+    // Keep protocol formatting in the UCI adapter while search runs.
+    
+    EngineController::instance().startSearch(depth,
+        [](const Search::SearchInfo& info)
         {
-            if (moves[j].from == first.from)
+            if (info.finished)
             {
-                alreadyPrinted = true;
-                break;
+                if (info.depth == 0)
+                {
+                    std::cout << "info depth 0";
+                    if (info.scoreAvailable)
+                        std::cout << " score cp " << info.score / 10;
+                    if (!info.principalVariation.empty())
+                    {
+                        std::cout << " pv";
+                        for (const Move& move : info.principalVariation)
+                            std::cout << ' ' << move.toUCI();
+                    }
+                    std::cout << std::endl;
+                }
+                std::cout << "bestmove "
+                          << (info.bestMove.from == Square::None
+                                  ? "0000" : info.bestMove.toUCI())
+                          << std::endl;
+                return;
             }
-        }
-        if (alreadyPrinted)
-            continue;
 
-        std::cout << pieceLetter(first.piece) << squareToString(first.from) << ":";
-        for (int j = i; j < moves.size(); ++j)
-        {
-            if (moves[j].from == first.from)
-                std::cout << " " << sawMoveText(board, moves[j]);
-        }
-        std::cout << std::endl;
-    }
+            const uint64_t nps = info.elapsedMilliseconds > 0
+                ? info.nodes * 1000 /
+                    static_cast<uint64_t>(info.elapsedMilliseconds)
+                : 0;
+            std::cout << "info depth " << info.depth
+                      << " score cp " << info.score / 10
+                      << " nodes " << info.nodes
+                      << " nps " << nps
+                      << " time " << info.elapsedMilliseconds
+                      << " pv";
+            for (const Move& move : info.principalVariation)
+                std::cout << ' ' << move.toUCI();
+            std::cout << std::endl;
+        });
 }
 
 void UCI::commandStop()
 {
     // Natychmiastowe przerwanie searchu: ustawiamy flagę, a wątek
     // przeszukujący wykryje ją przy najbliższym sprawdzeniu i się zakończy.
-    TimeManager::stop();
-
-    if (searchThread.joinable())
-    {
-        searchThread.join();
-    }
+    EngineController::instance().stopSearch();
 
     std::cout << "info string Search stop requested." << std::endl;
 }
@@ -715,16 +434,7 @@ std::vector<std::string> UCI::tokenize(
 
 void UCI::commandUCINewGame()
 {
-    KillerMoves::clear();
-
-    HistoryHeuristic::clear();
-
-    board.setStartPosition();
-
-    GameHistory::clear();
-
-    GameHistory::pushPosition(
-        board.getZobristKey());
+    EngineController::instance().newGame();
 
     std::cout << "info string New game initialized." << std::endl;
 }
@@ -760,84 +470,6 @@ void UCI::commandDebug(
     std::cout << "info string Debug mode is "
               << (debugMode ? "ON" : "OFF")
               << std::endl;
-}
-
-void UCI::commandBook(
-    const std::vector<std::string> &tokens)
-{
-    if (tokens.size() == 2)
-    {
-        std::string subcommand = tokens[1];
-        std::transform(subcommand.begin(), subcommand.end(), subcommand.begin(),
-                       [](unsigned char c)
-                       { return static_cast<char>(std::tolower(c)); });
-        if (subcommand == "info")
-        {
-            std::cout << "info string Opening book enabled: "
-                      << (g_openingBookEnabled ? "true" : "false") << std::endl;
-            std::cout << "info string Opening book entries: " << g_openingBook.size() << std::endl;
-            std::cout << "info string Opening book physical maximum depth: "
-                      << g_openingBookPhysicalMaxPly << " fullmoves" << std::endl;
-            std::cout << "info string Opening book configured depth: "
-                      << g_openingBookMaxPly << " fullmoves" << std::endl;
-            return;
-        }
-    }
-    if (tokens.size() == 3)
-    {
-        std::string subcommand = tokens[1];
-        std::transform(subcommand.begin(), subcommand.end(), subcommand.begin(),
-                       [](unsigned char c)
-                       { return static_cast<char>(std::tolower(c)); });
-        if (subcommand != "depth")
-        {
-            std::cout << "info string book error: usage is book true|false, book depth <fullmove> or book info." << std::endl;
-            return;
-        }
-        try
-        {
-            size_t parsed = 0;
-            const int depth = std::stoi(tokens[2], &parsed);
-            if (parsed != tokens[2].size() || depth < 0)
-                throw std::out_of_range("depth");
-            g_openingBookMaxPly = (depth == 0)
-                                      ? g_openingBookPhysicalMaxPly
-                                      : std::min(depth, g_openingBookPhysicalMaxPly);
-            std::cout << "info string Opening book maximum fullmove set to "
-                      << g_openingBookMaxPly << "." << std::endl;
-        }
-        catch (const std::exception &)
-        {
-            std::cout << "info string book error: depth must be a non-negative integer." << std::endl;
-        }
-        return;
-    }
-    if (tokens.size() != 2)
-    {
-        std::cout << "info string book error: usage is book true|false, book depth <fullmove> or book info." << std::endl;
-        return;
-    }
-
-    std::string state = tokens[1];
-    std::transform(state.begin(), state.end(), state.begin(),
-                   [](unsigned char c)
-                   { return static_cast<char>(std::tolower(c)); });
-
-    if (state == "on" || state == "true")
-    {
-        g_openingBookEnabled = true;
-        std::cout << "info string Opening book enabled." << std::endl;
-        return;
-    }
-
-    if (state == "off" || state == "false")
-    {
-        g_openingBookEnabled = false;
-        std::cout << "info string Opening book disabled." << std::endl;
-        return;
-    }
-
-    std::cout << "info string book error: expected true|false, got '" << tokens[1] << "'." << std::endl;
 }
 
 bool UCI::isDebugMode()

@@ -10,6 +10,7 @@
 
 #pragma once
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <random>
@@ -88,33 +89,51 @@ namespace PolyglotBook
         return key;
     }
 
-    inline bool load(const std::string &path, std::vector<PolyglotBookEntry> &entries)
+    inline bool load(
+        const unsigned char* bytes,
+        size_t byteCount,
+        std::vector<PolyglotBookEntry>& entries)
     {
-        std::ifstream input(path, std::ios::binary);
-        if (!input)
+        if ((bytes == nullptr && byteCount != 0) || byteCount % 16 != 0)
             return false;
 
         std::vector<PolyglotBookEntry> loaded;
-        unsigned char bytes[16];
-        while (input.read(reinterpret_cast<char *>(bytes), sizeof(bytes)))
+        loaded.reserve(byteCount / 16);
+        for (size_t offset = 0; offset < byteCount; offset += 16)
         {
-            const auto readBigEndian = [&bytes](int offset, int count)
+            const auto readBigEndian = [bytes, offset](int fieldOffset, int count)
             {
                 uint64_t value = 0;
                 for (int i = 0; i < count; ++i)
-                    value = (value << 8) | bytes[offset + i];
+                    value = (value << 8) | bytes[offset + fieldOffset + i];
                 return value;
             };
             loaded.push_back({readBigEndian(0, 8),
                               static_cast<uint16_t>(readBigEndian(8, 2)),
                               static_cast<uint16_t>(readBigEndian(10, 2))});
         }
-        if (!input.eof())
-            return false;
-        std::sort(loaded.begin(), loaded.end(), [](const auto &a, const auto &b)
+        std::sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b)
                   { return a.key < b.key; });
         entries = std::move(loaded);
         return true;
+    }
+
+    inline bool load(const std::string &path, std::vector<PolyglotBookEntry> &entries)
+    {
+        std::ifstream input(path, std::ios::binary);
+        if (!input)
+            return false;
+
+        input.seekg(0, std::ios::end);
+        const std::streamoff fileSize = input.tellg();
+        if (fileSize < 0 || fileSize % 16 != 0)
+            return false;
+        input.seekg(0, std::ios::beg);
+        std::vector<unsigned char> bytes(static_cast<size_t>(fileSize));
+        if (!bytes.empty() &&
+            !input.read(reinterpret_cast<char*>(bytes.data()), fileSize))
+            return false;
+        return load(bytes.data(), bytes.size(), entries);
     }
 
     inline Move decodeMove(const Board &board, uint16_t encoded)

@@ -22,6 +22,8 @@ public:
 
     static void pushPosition(uint64_t zobristKey);
 
+    static void popPosition();
+
     static bool hasRepeatedThreeTimes(uint64_t zobristKey);
 
     static int getPositionCount(uint64_t zobristKey);

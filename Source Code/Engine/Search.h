@@ -16,6 +16,7 @@
 #include "Engine/TranspositionTable.h"
 
 #include <vector>
+#include <functional>
 
 class Search
 {
@@ -23,8 +24,28 @@ public:
     static constexpr int MaxPly = 128;
     static constexpr int MateScore = 300000;
 
+    struct SearchInfo
+    {
+        Move bestMove;
+        int depth = 0;
+        int score = 0;
+        bool scoreAvailable = false;
+        uint64_t nodes = 0;
+        int64_t elapsedMilliseconds = 0;
+        std::vector<Move> principalVariation;
+        bool finished = false;
+        bool fromOpeningBook = false;
+    };
+
+    using InfoCallback = std::function<void(const SearchInfo&)>;
+
     // depth jest liczbą półruchów analizowanych od bieżącej pozycji.
     static Move findBestMove(Board& board, int depth = 4);
+    static Move findBestMove(
+        Board& board,
+        int depth,
+        InfoCallback callback,
+        std::function<void()> startedCallback = {});
     static void setPonder(bool enabled);
     static bool isPondering();
 

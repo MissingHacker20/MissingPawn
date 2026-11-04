@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <iostream>
 #include <chrono>
 #include <cstdint>
 
@@ -300,10 +299,25 @@ bool Search::shouldStopSearch()
 
 Move Search::findBestMove(Board& board, int depth)
 {
+    static const InfoCallback noOutput = [](const SearchInfo&) {};
+    return findBestMove(board, depth, noOutput);
+}
+
+Move Search::findBestMove(
+    Board& board,
+    int depth,
+    InfoCallback callback,
+    std::function<void()> startedCallback)
+{
+    if (!callback)
+        callback = [](const SearchInfo&) {};
+
     searchStartTime = std::chrono::steady_clock::now();
     TimeManager::resetNodeCount();
     TimeManager::resetTimeCheckCounter();
     TimeManager::start();
+    if (startedCallback)
+        startedCallback();
 
     // Initialize evaluation for this position
     board.recomputeEval();
@@ -323,6 +337,31 @@ Move Search::findBestMove(Board& board, int depth)
     Move bestMove;
     Move completedBestMove;
     int completedDepth = 0;
+    int completedScore = 0;
+    bool completedScoreAvailable = false;
+
+    const auto publish = [&](bool finished, int reportDepth, int score,
+                             bool scoreAvailable, const Move* pv,
+                             int pvLength)
+    {
+        SearchInfo info;
+        info.bestMove = bestMove;
+        info.depth = reportDepth;
+        info.score = score;
+        info.scoreAvailable = scoreAvailable;
+        info.nodes = TimeManager::getNodesSearched();
+        info.elapsedMilliseconds =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - searchStartTime).count();
+        info.finished = finished;
+        for (int i = 0; i < pvLength; ++i)
+        {
+            if (pv[i].from == Square::None)
+                break;
+            info.principalVariation.push_back(pv[i]);
+        }
+        callback(info);
+    };
 
 
     // Keep past game positions separate from the current root, which is the
@@ -347,16 +386,14 @@ Move Search::findBestMove(Board& board, int depth)
     // remis i zwróciła ocenę materiałową.
     if (rootMoves.size() == 0)
     {
-        // Brak legalnych ruchów: mat lub pat (UCI wysyła 0000).
-        std::cout << "bestmove 0000" << std::endl;
+        publish(true, 0, 0, false, nullptr, 0);
         return Move{};
     }
 
     if (board.getHalfmoveClock() >= 100)
     {
         bestMove = rootMoves[0];
-        std::cout << "info depth 0 score cp 0" << std::endl;
-        std::cout << "bestmove " << bestMove.toUCI() << std::endl;
+        publish(true, 0, 0, true, nullptr, 0);
         return bestMove;
     }
 
@@ -364,7 +401,7 @@ Move Search::findBestMove(Board& board, int depth)
     {
         // Tylko jeden legalny ruch - zagraj go od razu.
         bestMove = rootMoves[0];
-        std::cout << "bestmove " << bestMove.toUCI() << std::endl;
+        publish(true, 0, 0, false, nullptr, 0);
         return bestMove;
     }
 
@@ -398,7 +435,7 @@ Move Search::findBestMove(Board& board, int depth)
         if (oppMoves.size() == 0 && oppInCheck)
         {
             bestMove = move;
-            std::cout << "bestmove " << bestMove.toUCI() << std::endl;
+            publish(true, 0, 0, false, nullptr, 0);
             return bestMove;
         }
     }
@@ -515,6 +552,8 @@ Move Search::findBestMove(Board& board, int depth)
 
         completedBestMove = bestMove;
         completedDepth = currentDepth;
+        completedScore = bestScore;
+        completedScoreAvailable = true;
 
         // The root is searched outside negamax, so publish its completed
         // result explicitly. This makes the root TT move useful on the next
@@ -526,37 +565,8 @@ Move Search::findBestMove(Board& board, int depth)
             TranspositionTable::NodeType::Exact,
             bestMove);
 
-        //--------------------------------------------------
-        // UCI info output using completed PV table
-        //--------------------------------------------------
-
-        auto now = std::chrono::steady_clock::now();
-        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-            now - searchStartTime).count();
-
-        uint64_t nodes = TimeManager::getNodesSearched();
-        uint64_t nps = (elapsed > 0)
-            ? nodes * 1000 / static_cast<uint64_t>(elapsed)
-            : 0;
-
-        std::cout << "info"
-                  << " depth " << currentDepth
-                  << " score cp " << bestScore / 10
-                  << " nodes " << nodes
-                  << " nps " << nps
-                  << " time " << elapsed
-                  << " pv";
-
-        // Print only the moves actually present in the current root PV.
-        const int printablePvLength = std::min(pvLength[0], currentDepth);
-        for (int i = 0; i < printablePvLength; ++i)
-        {
-            if (pvTable[0][i].from == Square::None)
-                break;
-            std::cout << " " << pvTable[0][i].toUCI();
-        }
-        std::cout << std::endl;
-        std::cout.flush();
+        publish(false, currentDepth, bestScore, true, pvTable[0],
+                std::min(pvLength[0], currentDepth));
     }
 
     // Wynik przerwanej iteracji nie jest wiarygodny. Zachowujemy wyłącznie
@@ -576,16 +586,9 @@ Move Search::findBestMove(Board& board, int depth)
             currentIterativeDepth);
     }
 
-    // UCI: gdy brak legalnego ruchu, wyślij "0000" zamiast pustego ruchu
-    if (bestMove.from == Square::None)
-    {
-        std::cout << "bestmove 0000" << std::endl;
-    }
-    else
-    {
-        std::cout << "bestmove " << bestMove.toUCI() << std::endl;
-    }
-    std::cout.flush();
+    publish(true, completedDepth, completedScore, completedScoreAvailable,
+            completedPvTable[0],
+            completedDepth > 0 ? completedPvLength[0] : 0);
 
     return bestMove;
 }

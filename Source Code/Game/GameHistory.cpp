@@ -25,6 +25,18 @@ void GameHistory::pushPosition(uint64_t zobristKey)
     positionCounts[zobristKey]++;
 }
 
+void GameHistory::popPosition()
+{
+    if (positions.empty())
+        return;
+
+    const uint64_t key = positions.back();
+    positions.pop_back();
+    auto it = positionCounts.find(key);
+    if (it != positionCounts.end() && --it->second == 0)
+        positionCounts.erase(it);
+}
+
 bool GameHistory::hasRepeatedThreeTimes(uint64_t zobristKey)
 {
     auto it = positionCounts.find(zobristKey);

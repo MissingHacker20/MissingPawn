@@ -47,6 +47,9 @@
 - Texel tuning
 - UCI parsing/error handling
 
+## MissingPawn v4
+- new Infterface
+
 # Legend:
 
 *[E]* — Experimental feature. See [Experimental.md](Experimental.md) for details.
