@@ -307,7 +307,8 @@ Move Search::findBestMove(
     Board& board,
     int depth,
     InfoCallback callback,
-    std::function<void()> startedCallback)
+    std::function<void()> startedCallback,
+    const std::vector<Move>& allowedRootMoves)
 {
     if (!callback)
         callback = [](const SearchInfo&) {};
@@ -380,13 +381,24 @@ Move Search::findBestMove(
     MoveList rootMoves;
     const MoveValidator::CheckInfo pseudoInfo{};
     MoveGenerator::generateMoves(board, rootMoves, pseudoInfo);
+    if (!allowedRootMoves.empty())
+    {
+        MoveList filteredMoves;
+        for (const Move& move : rootMoves)
+            if (std::find(allowedRootMoves.begin(), allowedRootMoves.end(), move) !=
+                allowedRootMoves.end())
+                filteredMoves.add(move);
+        rootMoves = filteredMoves;
+    }
 
     // Reguła 50 ruchów jest terminalna także w korzeniu wyszukiwania.
     // Nie pozwalaj, aby szybka ścieżka (np. jedyny legalny ruch) ominęła
     // remis i zwróciła ocenę materiałową.
     if (rootMoves.size() == 0)
     {
-        publish(true, 0, 0, false, nullptr, 0);
+        const bool inCheck =
+            MoveValidator::isKingInCheck(board, board.getSideToMove());
+        publish(true, 0, inCheck ? -MateScore : 0, inCheck, nullptr, 0);
         return Move{};
     }
 
@@ -396,7 +408,7 @@ Move Search::findBestMove(
         publish(true, 0, 0, true, nullptr, 0);
         return bestMove;
     }
-
+    
     if (rootMoves.size() == 1)
     {
         // Tylko jeden legalny ruch - zagraj go od razu.
@@ -435,9 +447,16 @@ Move Search::findBestMove(
         if (oppMoves.size() == 0 && oppInCheck)
         {
             bestMove = move;
-            publish(true, 0, 0, false, nullptr, 0);
+            publish(true, 1, MateScore - 10, true, &move, 1);
             return bestMove;
         }
+    }
+
+    if (rootMoves.size() == 1 && allowedRootMoves.empty())
+    {
+        bestMove = rootMoves[0];
+        publish(true, 0, 0, false, nullptr, 0);
+        return bestMove;
     }
 
     //--------------------------------------------------

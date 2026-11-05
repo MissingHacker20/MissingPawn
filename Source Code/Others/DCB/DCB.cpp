@@ -60,8 +60,7 @@ void runEngineTurn(
     renderer.showMessages(userMessage, engineMessage);
     const Move move = controller.findBestMove(64, 5000, {});
     const EngineState::LastSearchResult result = controller.lastSearchResult();
-    const bool inputCleared =
-        result.fromOpeningBook || renderer.discardPendingInput();
+    const bool inputCleared = renderer.discardPendingInput();
     if (move.from == Square::None || !controller.playUciMove(move.toUCI()))
     {
         engineMessage = gameResultMessage(board);

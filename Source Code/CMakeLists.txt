@@ -3,12 +3,18 @@ cmake_minimum_required(VERSION 3.20)
 project(MissingPawn
     VERSION 4
     DESCRIPTION "MissingPawn Chess Engine"
-    LANGUAGES CXX RC
+    LANGUAGES CXX
 )
+
+if(WIN32)
+    enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Threads REQUIRED)
 
 
 if(MSVC)
@@ -35,10 +41,11 @@ list(FILTER ENGINE_CORE_SOURCES EXCLUDE REGEX ".*/main\\.cpp$")
 
 add_executable(MissingPawn
     ${ENGINE_SOURCES}
-    app.rc
 )
+target_link_libraries(MissingPawn PRIVATE Threads::Threads)
 
 if(WIN32)
+    target_sources(MissingPawn PRIVATE app.rc)
     file(TO_CMAKE_PATH
         "${CMAKE_CURRENT_SOURCE_DIR}/OpeningBooks/DCbook_large.bin"
         OPENING_BOOK_RESOURCE_FILE

@@ -262,7 +262,8 @@ EngineState::LastSearchResult EngineController::lastSearchResult() const
 
 bool EngineController::startSearch(
     int depth,
-    const Search::InfoCallback& callback)
+    const Search::InfoCallback& callback,
+    const std::vector<Move>& rootMoves)
 {
     EngineState& state = EngineState::instance();
     if (state.searchActive.load(std::memory_order_acquire))
@@ -276,7 +277,7 @@ bool EngineController::startSearch(
     const Search::InfoCallback report = callback
         ? callback
         : Search::InfoCallback([](const Search::SearchInfo&) {});
-    state.searchThread = std::thread([&state, depth, report]()
+    state.searchThread = std::thread([&state, depth, report, rootMoves]()
     {
         Search::findBestMove(state.board, depth,
             [&state, &report](const Search::SearchInfo& info)
@@ -293,7 +294,8 @@ bool EngineController::startSearch(
             [&state]()
             {
                 state.searchStarted.store(true, std::memory_order_release);
-            });
+            },
+            rootMoves);
         state.searchActive.store(false, std::memory_order_release);
     });
 

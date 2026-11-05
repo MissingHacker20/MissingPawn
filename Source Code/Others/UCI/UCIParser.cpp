@@ -10,15 +10,17 @@
 
  #include "Others/UCI/UCIParser.h"
 
-#include <charconv>
+ #include <algorithm>
+ #include <charconv>
 
-GoParameters UCIParser::parseGo(
+ GoParameters UCIParser::parseGo(
     const std::vector<std::string>& tokens,
     std::string& errorMessage)
 {
     errorMessage.clear();
     GoParameters params;
     bool hasDepth = false;
+    bool hasSearchMoves = false;
 
     for (size_t i = 0; i < tokens.size(); i++)
     {
@@ -99,8 +101,31 @@ GoParameters UCIParser::parseGo(
         }
         else if (tokens[i] == "searchmoves")
         {
-            errorMessage = "The 'searchmoves' option is not currently supported.";
-            return {};
+            if (hasSearchMoves)
+            {
+                errorMessage = "The 'searchmoves' option may only be specified once.";
+                return {};
+            }
+            hasSearchMoves = true;
+            const size_t movesBefore = params.searchMoves.size();
+            while (i + 1 < tokens.size())
+            {
+                const std::string& next = tokens[i + 1];
+                if (next == "depth" || next == "movetime" ||
+                    next == "wtime" || next == "btime" ||
+                    next == "winc" || next == "binc" ||
+                    next == "movestogo" || next == "nodes" ||
+                    next == "mate" || next == "searchmoves" ||
+                    next == "ponder" || next == "infinite")
+                    break;
+                params.searchMoves.push_back(next);
+                ++i;
+            }
+            if (params.searchMoves.size() == movesBefore)
+            {
+                errorMessage = "The 'searchmoves' option requires at least one move.";
+                return {};
+            }
         }
         else if (tokens[i] == "ponder")
             params.ponder = true;
@@ -121,6 +146,11 @@ GoParameters UCIParser::parseGo(
     if (params.movesToGo == 0)
     {
         errorMessage = "movestogo must be at least 1.";
+        return {};
+    }
+    if (hasSearchMoves && params.searchMoves.empty())
+    {
+        errorMessage = "The 'searchmoves' option requires at least one move.";
         return {};
     }
     return params;

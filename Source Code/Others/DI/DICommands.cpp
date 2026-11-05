@@ -237,6 +237,7 @@ bool DICommands::execute(const std::string& command)
             return true;
         }
         printCommandEntered();
+        std::cout << "position set\n" << std::flush;
         return true;
     }
 

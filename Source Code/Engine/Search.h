@@ -45,7 +45,8 @@ public:
         Board& board,
         int depth,
         InfoCallback callback,
-        std::function<void()> startedCallback = {});
+        std::function<void()> startedCallback = {},
+        const std::vector<Move>& rootMoves = {});
     static void setPonder(bool enabled);
     static bool isPondering();
 

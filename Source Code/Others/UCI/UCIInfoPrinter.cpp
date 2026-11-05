@@ -36,10 +36,12 @@ void UCIInfoPrinter::scoreCP(
 void UCIInfoPrinter::scoreMate(
     int mate)
 {
-    std::cout
-        << "info score mate "
-        << mate
-        << '\n';
+    std::cout << "info " << scoreMateValue(mate) << '\n';
+}
+
+std::string UCIInfoPrinter::scoreMateValue(int mate)
+{
+    return "score mate " + std::to_string(mate);
 }
 
 void UCIInfoPrinter::nodes(

@@ -10,8 +10,8 @@
 
  #pragma once
 
-#include <string>
-#include <cstdint>
+ #include <string>
+ #include <cstdint>
 
 class Move;
 
@@ -26,6 +26,9 @@ public:
         int score);
 
     static void scoreMate(
+        int mate);
+
+    static std::string scoreMateValue(
         int mate);
 
     static void nodes(

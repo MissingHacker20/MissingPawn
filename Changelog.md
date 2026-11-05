@@ -48,7 +48,8 @@
 - UCI parsing/error handling
 
 ## MissingPawn v4
-- new Infterface
+- new book
+- new infterface
 
 # Legend:
 

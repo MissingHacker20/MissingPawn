@@ -17,7 +17,12 @@
 #include "Others/UCI/UCIParser.h"
 #include "Others/UCI/UCIPositionParser.h"
 #include "Others/UCI/UCIOptionParser.h"
+#include "Others/UCI/UCIInfoPrinter.h"
 #include "OpeningBooks/OpeningBooks.h"
+#include "Move/MoveParser.h"
+#include "Move/MoveGenerator.h"
+#include "Move/MoveList.h"
+#include "Move/MoveValidator.h"
 
 #include <algorithm>
 #include <cctype>
@@ -33,6 +38,22 @@ bool& debugMode = EngineState::instance().debugMode;
 std::vector<PolyglotBookEntry>& g_openingBook = EngineState::instance().openingBook;
 bool& g_openingBookEnabled = EngineState::instance().openingBookEnabled;
 int& g_openingBookMaxPly = EngineState::instance().openingBookMaxPly;
+
+std::string formatSearchScore(int score)
+{
+    const int mateThreshold = Search::MateScore - Search::MaxPly * 10;
+    if (score >= mateThreshold)
+    {
+        const int matePlies = (Search::MateScore - score + 9) / 10;
+        return UCIInfoPrinter::scoreMateValue((matePlies + 1) / 2);
+    }
+    if (score <= -mateThreshold)
+    {
+        const int matePlies = (Search::MateScore + score + 9) / 10;
+        return UCIInfoPrinter::scoreMateValue(-((matePlies + 1) / 2));
+    }
+    return "score cp " + std::to_string(score / 10);
+}
 }
 
 bool UCI::executeCommand(
@@ -215,15 +236,38 @@ void UCI::commandGo(
         return;
     }
 
-    //--------------------------------------------------
+    std::vector<Move> searchMoves;
+    if (!params.searchMoves.empty())
+    {
+        MoveList legalMoves;
+        MoveGenerator::generateMoves(board, legalMoves, MoveValidator::CheckInfo{});
+        for (const std::string& uciMove : params.searchMoves)
+        {
+            Move move;
+            if (!MoveParser::parseMove(board, uciMove, move) ||
+                !MoveValidator::isMoveLegal(board, move) ||
+                std::find(legalMoves.begin(), legalMoves.end(), move) == legalMoves.end())
+            {
+                std::cout << "info string go error: illegal searchmoves move '"
+                          << uciMove << "'." << std::endl;
+                return;
+            }
+            if (std::find(searchMoves.begin(), searchMoves.end(), move) ==
+                searchMoves.end())
+                searchMoves.push_back(move);
+        }
+    }
+
     // Sprawdź książkę otwarć
-    //--------------------------------------------------
 
     if (g_openingBookEnabled && g_openingBookMaxPly > 0 &&
         (board.getFullmoveNumber() - 1) < g_openingBookMaxPly)
     {
         Move bookMove = getOpeningBookMove(g_openingBook, board, g_openingBookMaxPly);
-        if (bookMove.from != Square::None)
+        const bool bookMoveAllowed = searchMoves.empty() ||
+            std::find(searchMoves.begin(), searchMoves.end(), bookMove) !=
+                searchMoves.end();
+        if (bookMove.from != Square::None && bookMoveAllowed)
         {
             std::cout << "info string Bookmove "
                       << bookMove.toUCI() << " at search depth 0." << std::endl;
@@ -350,11 +394,13 @@ void UCI::commandGo(
         {
             if (info.finished)
             {
-                if (info.depth == 0)
+                if (info.depth == 0 || info.nodes == 0)
                 {
-                    std::cout << "info depth 0";
+                    std::cout << "info depth " << info.depth;
                     if (info.scoreAvailable)
-                        std::cout << " score cp " << info.score / 10;
+                        std::cout << ' ' << formatSearchScore(info.score);
+                    std::cout << " nodes " << info.nodes
+                              << " time " << info.elapsedMilliseconds;
                     if (!info.principalVariation.empty())
                     {
                         std::cout << " pv";
@@ -371,19 +417,20 @@ void UCI::commandGo(
             }
 
             const uint64_t nps = info.elapsedMilliseconds > 0
-                ? info.nodes * 1000 /
-                    static_cast<uint64_t>(info.elapsedMilliseconds)
-                : 0;
+            ? info.nodes * 1000 /
+                static_cast<uint64_t>(info.elapsedMilliseconds)
+            : 0;
             std::cout << "info depth " << info.depth
-                      << " score cp " << info.score / 10
-                      << " nodes " << info.nodes
+                  << ' ' << formatSearchScore(info.score)
+                  << " nodes " << info.nodes
                       << " nps " << nps
                       << " time " << info.elapsedMilliseconds
                       << " pv";
             for (const Move& move : info.principalVariation)
                 std::cout << ' ' << move.toUCI();
             std::cout << std::endl;
-        });
+        },
+        searchMoves);
 }
 
 void UCI::commandStop()

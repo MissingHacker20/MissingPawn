@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "Engine/Search.h"
 #include "Foundation/Board.h"
@@ -39,7 +40,10 @@ public:
         int timeLimitMilliseconds,
         const Search::InfoCallback& callback);
     EngineState::LastSearchResult lastSearchResult() const;
-    bool startSearch(int depth, const Search::InfoCallback& callback);
+    bool startSearch(
+        int depth,
+        const Search::InfoCallback& callback,
+        const std::vector<Move>& rootMoves = {});
     void stopSearch();
     bool isSearchActive() const;
     uint64_t perft(const Board& position, int depth) const;
