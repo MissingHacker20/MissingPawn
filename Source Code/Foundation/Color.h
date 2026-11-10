@@ -14,7 +14,9 @@
 
 #include <cassert>
 
-enum class ChessColor
+#include <cstdint>
+
+enum class ChessColor : std::uint8_t
 {
     White,
     Black,

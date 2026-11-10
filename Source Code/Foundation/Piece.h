@@ -10,7 +10,9 @@
 
 #pragma once
 
-enum class Piece
+#include <cstdint>
+
+enum class Piece : std::uint8_t
 {
     None,
 

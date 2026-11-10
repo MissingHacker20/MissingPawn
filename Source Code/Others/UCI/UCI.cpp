@@ -9,6 +9,7 @@
  */
 
 #include "Others/UCI/UCI.h"
+#include "Benchmark.h"
 #include "Others/EngineController.h"
 #include "Others/EngineState.h"
 #include "Others/TimeManager.h"
@@ -28,6 +29,7 @@
 #include <cctype>
 #include <chrono>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 
@@ -38,6 +40,22 @@ bool& debugMode = EngineState::instance().debugMode;
 std::vector<PolyglotBookEntry>& g_openingBook = EngineState::instance().openingBook;
 bool& g_openingBookEnabled = EngineState::instance().openingBookEnabled;
 int& g_openingBookMaxPly = EngineState::instance().openingBookMaxPly;
+
+// Wszystkie komunikaty wychodzące do GUI są wysyłane przez ten mutex,
+// aby linie z różnych wątków (np. "info" z wątku searchu i "readyok"
+// z wątku głównego) nie mogły się przeplatać.
+std::mutex g_outputMutex;
+
+void sendLine(const std::string& message)
+{
+    std::lock_guard<std::mutex> lock(g_outputMutex);
+    std::string line;
+    line.reserve(message.size() + 1);
+    line += message;
+    line += '\n';
+    std::cout.write(line.data(), static_cast<std::streamsize>(line.size()));
+    std::cout.flush();
+}
 
 std::string formatSearchScore(int score)
 {
@@ -80,7 +98,7 @@ bool UCI::executeCommand(
          commandName == "ucinewgame" ||
          commandName == "go"))
     {
-        std::cout << "info string Ignoring commands during the search." << std::endl;
+        sendLine("info string Ignoring commands during the search.");
         return true;
     }
 
@@ -96,6 +114,14 @@ bool UCI::executeCommand(
         return true;
     }
 
+    if (commandName == "selfcheck")
+    {
+        sendLine(Benchmark::runSelfCheck()
+            ? "info string selfcheck: ok"
+            : "info string selfcheck: FAILED");
+        return true;
+    }
+
     if (commandName == "quit")
     {
         commandQuit();
@@ -108,10 +134,10 @@ bool UCI::executeCommand(
         if (UCIPositionParser::parse(board, tokens, errorMessage))
         {
             EngineController::instance().clearMoveHistory();
-            std::cout << "info string Position updated." << std::endl;
+            sendLine("info string Position updated.");
         }
         else
-            std::cout << "info string position error: " << errorMessage << std::endl;
+            sendLine("info string position error: " + errorMessage);
         return true;
     }
 
@@ -137,21 +163,21 @@ bool UCI::executeCommand(
     {
         if (tokens.size() < 2)
         {
-            std::cout << "info string Missing option name." << std::endl;
+            sendLine("info string Missing option name.");
         }
         else
         {
             std::string errorMessage;
             if (!UCIOptionParser::parse(tokens, errorMessage))
             {
-                std::cout << "info string setoption error: " << errorMessage << std::endl;
+                sendLine("info string setoption error: " + errorMessage);
                 return true;
             }
             if (std::find(tokens.begin(), tokens.end(), "BookMoves") != tokens.end())
                 g_openingBookEnabled = UCIOptions::getBoolOption("BookMoves");
             if (std::find(tokens.begin(), tokens.end(), "Hash") != tokens.end())
                 Search::initTranspositionTable(static_cast<size_t>(UCIOptions::getIntOption("Hash")));
-            std::cout << "info string Option processed." << std::endl;
+            sendLine("info string Option processed.");
         }
         return true;
     }
@@ -174,15 +200,21 @@ bool UCI::executeCommand(
         return true;
     }
 
-    std::cout << "info string Unknown command: " << tokens[0] << std::endl;
+    sendLine("info string Unknown command: " + tokens[0]);
     return true;
 }
 
 void UCI::run()
 {
+    // Oddcięcie od strumieni C i od std::cout: odczyt komend nie będzie
+    // wymuszał opróżniania bufora wyjścia. Komunikaty protokołu i tak są
+    // jawnie opróżniane w sendLine().
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
     const std::string initializationError = EngineController::instance().initialize();
     if (!initializationError.empty())
-        std::cerr << "info string " << initializationError << std::endl;
+        std::cerr << "info string " << initializationError << '\n';
 
     std::string command;
 
@@ -205,17 +237,24 @@ void UCI::run()
 
 void UCI::commandUCI()
 {
-    std::cout << "id name MissingPawn v4" << std::endl;
-    std::cout << "id author Kacper Wieczorek" << std::endl;
-    std::cout << "option name Hash type spin default 64 min 1 max 4096" << std::endl;
-    std::cout << "option name Ponder type check default false" << std::endl;
-    std::cout << "option name BookMoves type check default true" << std::endl;
-    std::cout << "uciok" << std::endl;
+    sendLine("id name MissingPawn v4");
+    sendLine("id author Kacper Wieczorek");
+    sendLine("option name Hash type spin default 64 min 1 max 4096");
+    sendLine("option name Ponder type check default false");
+    sendLine("option name BookMoves type check default true");
+    sendLine("uciok");
 }
 
 void UCI::commandIsReady()
 {
-    std::cout << "readyok" << std::endl;
+    // Pod "isready" uruchamiamy wewnętrzną weryfikację poprawności
+    // silnika (perft, spójność hashy Zobrista, parser ruchów).
+    if (!Benchmark::runSelfCheck())
+    {
+        sendLine("info string self-check failed.");
+    }
+
+    sendLine("readyok");
 }
 
 void UCI::commandQuit()
@@ -232,7 +271,7 @@ void UCI::commandGo(
     GoParameters params = UCIParser::parseGo(tokens, parseError);
     if (!parseError.empty())
     {
-        std::cout << "info string go error: " << parseError << std::endl;
+        sendLine("info string go error: " + parseError);
         return;
     }
 
@@ -248,8 +287,8 @@ void UCI::commandGo(
                 !MoveValidator::isMoveLegal(board, move) ||
                 std::find(legalMoves.begin(), legalMoves.end(), move) == legalMoves.end())
             {
-                std::cout << "info string go error: illegal searchmoves move '"
-                          << uciMove << "'." << std::endl;
+                sendLine("info string go error: illegal searchmoves move '"
+                         + uciMove + "'.");
                 return;
             }
             if (std::find(searchMoves.begin(), searchMoves.end(), move) ==
@@ -269,9 +308,9 @@ void UCI::commandGo(
                 searchMoves.end();
         if (bookMove.from != Square::None && bookMoveAllowed)
         {
-            std::cout << "info string Bookmove "
-                      << bookMove.toUCI() << " at search depth 0." << std::endl;
-            std::cout << "bestmove " << bookMove.toUCI() << std::endl;
+            sendLine("info string Bookmove " + bookMove.toUCI()
+                     + " at search depth 0.");
+            sendLine("bestmove " + bookMove.toUCI());
             return;
         }
     }
@@ -379,57 +418,76 @@ void UCI::commandGo(
 
     if (UCI::isDebugMode())
     {
-        std::cout << "info string go depth=" << depth
-                  << " movetime=" << params.moveTime
-                  << " nodes=" << params.nodeLimit
-                  << " mate=" << params.mateDepth
-                  << " infinite=" << (params.infinite ? "true" : "false")
-                  << std::endl;
+        sendLine("info string go depth=" + std::to_string(depth)
+                 + " movetime=" + std::to_string(params.moveTime)
+                 + " nodes=" + std::to_string(params.nodeLimit)
+                 + " mate=" + std::to_string(params.mateDepth)
+                 + " infinite=" + (params.infinite ? "true" : "false"));
     }
 
     // Keep protocol formatting in the UCI adapter while search runs.
-    
+
     EngineController::instance().startSearch(depth,
         [](const Search::SearchInfo& info)
         {
             if (info.finished)
             {
-                if (info.depth == 0 || info.nodes == 0)
-                {
-                    std::cout << "info depth " << info.depth;
-                    if (info.scoreAvailable)
-                        std::cout << ' ' << formatSearchScore(info.score);
-                    std::cout << " nodes " << info.nodes
-                              << " time " << info.elapsedMilliseconds;
-                    if (!info.principalVariation.empty())
+                    if (info.depth == 0 || info.nodes == 0)
                     {
-                        std::cout << " pv";
-                        for (const Move& move : info.principalVariation)
-                            std::cout << ' ' << move.toUCI();
+                        std::string message;
+                        message.reserve(256);
+                        message += "info depth ";
+                        message += std::to_string(info.depth);
+                        if (info.scoreAvailable)
+                        {
+                            message += ' ';
+                            message += formatSearchScore(info.score);
+                        }
+                        message += " nodes ";
+                        message += std::to_string(info.nodes);
+                        message += " time ";
+                        message += std::to_string(info.elapsedMilliseconds);
+                        if (!info.principalVariation.empty())
+                        {
+                            message += " pv";
+                            for (const Move& move : info.principalVariation)
+                            {
+                                message += ' ';
+                                message += move.toUCI();
+                            }
+                        }
+                        sendLine(message);
                     }
-                    std::cout << std::endl;
+                    sendLine(info.bestMove.from == Square::None
+                                 ? "bestmove 0000"
+                                 : "bestmove " + info.bestMove.toUCI());
+                    return;
                 }
-                std::cout << "bestmove "
-                          << (info.bestMove.from == Square::None
-                                  ? "0000" : info.bestMove.toUCI())
-                          << std::endl;
-                return;
-            }
 
-            const uint64_t nps = info.elapsedMilliseconds > 0
-            ? info.nodes * 1000 /
-                static_cast<uint64_t>(info.elapsedMilliseconds)
-            : 0;
-            std::cout << "info depth " << info.depth
-                  << ' ' << formatSearchScore(info.score)
-                  << " nodes " << info.nodes
-                      << " nps " << nps
-                      << " time " << info.elapsedMilliseconds
-                      << " pv";
-            for (const Move& move : info.principalVariation)
-                std::cout << ' ' << move.toUCI();
-            std::cout << std::endl;
-        },
+                    const uint64_t nps = info.elapsedMilliseconds > 0
+                    ? info.nodes * 1000 /
+                        static_cast<uint64_t>(info.elapsedMilliseconds)
+                    : 0;
+                    std::string message;
+                    message.reserve(256);
+                    message += "info depth ";
+                    message += std::to_string(info.depth);
+                    message += ' ';
+                    message += formatSearchScore(info.score);
+                    message += " nodes ";
+                    message += std::to_string(info.nodes);
+                    message += " nps ";
+                    message += std::to_string(nps);
+                    message += " time ";
+                    message += std::to_string(info.elapsedMilliseconds);
+                    message += " pv";
+                    for (const Move& move : info.principalVariation)
+                    {
+                        message += ' ';
+                        message += move.toUCI();
+                    }
+                    sendLine(message);
+                },
         searchMoves);
 }
 
@@ -439,7 +497,7 @@ void UCI::commandStop()
     // przeszukujący wykryje ją przy najbliższym sprawdzeniu i się zakończy.
     EngineController::instance().stopSearch();
 
-    std::cout << "info string Search stop requested." << std::endl;
+    sendLine("info string Search stop requested.");
 }
 
 bool UCI::shouldStop()
@@ -483,7 +541,7 @@ void UCI::commandUCINewGame()
 {
     EngineController::instance().newGame();
 
-    std::cout << "info string New game initialized." << std::endl;
+    sendLine("info string New game initialized.");
 }
 
 void UCI::commandDebug(
@@ -491,7 +549,7 @@ void UCI::commandDebug(
 {
     if (tokens.size() != 2)
     {
-        std::cout << "info string debug error: use debug on|off." << std::endl;
+        sendLine("info string debug error: use debug on|off.");
         return;
     }
 
@@ -510,13 +568,12 @@ void UCI::commandDebug(
     }
     else
     {
-        std::cout << "info string debug error: expected on|off, got '" << tokens[1] << "'." << std::endl;
+        sendLine("info string debug error: expected on|off, got '" + tokens[1] + "'.");
         return;
     }
 
-    std::cout << "info string Debug mode is "
-              << (debugMode ? "ON" : "OFF")
-              << std::endl;
+    sendLine(std::string("info string Debug mode is ")
+             + (debugMode ? "ON" : "OFF"));
 }
 
 bool UCI::isDebugMode()
@@ -527,7 +584,7 @@ bool UCI::isDebugMode()
 void UCI::commandRegister(
     const std::vector<std::string> &)
 {
-    std::cout << "info string MissingPawn does not require registration." << std::endl;
+    sendLine("info string MissingPawn does not require registration.");
 }
 
 void UCI::commandPonderHit()
@@ -545,5 +602,5 @@ void UCI::commandPonderHit()
             TimeManager::calculateTimeLimit(board.getSideToMove()));
     }
 
-    std::cout << "info string PonderHit received." << std::endl;
+    sendLine("info string PonderHit received.");
 }

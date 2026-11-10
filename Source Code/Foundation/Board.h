@@ -93,6 +93,7 @@ private:
 
     void setPieceInternal(Piece piece, Square square);
     void removePieceInternal(Piece piece, Square square);
+    void clearInternal();
     void updateEvalOnMove(const Move& move, UndoInfo& undoInfo);
     void updateEvalOnUndo(const Move& move, const UndoInfo& undoInfo);
 

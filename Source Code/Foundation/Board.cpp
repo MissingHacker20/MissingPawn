@@ -18,7 +18,7 @@ Board::Board()
     clear();
 }
 
-void Board::clear()
+void Board::clearInternal()
 {
     bitboards.fill(0);
     mailbox.fill(Piece::None);
@@ -39,6 +39,11 @@ void Board::clear()
 
     evalScore = 0;
     evalValid = false;
+}
+
+void Board::clear()
+{
+    clearInternal();
 
     updateZobristKey();
 }

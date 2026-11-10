@@ -10,9 +10,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
-enum class Square
+enum class Square : std::uint8_t
 {
     A1, B1, C1, D1, E1, F1, G1, H1,
     A2, B2, C2, D2, E2, F2, G2, H2,
@@ -28,16 +29,8 @@ enum class Square
     Count
 };
 
-inline Square stringToSquare(const std::string& text)
+inline Square charsToSquare(char file, char rank)
 {
-    if (text.size() != 2)
-    {
-        return Square::None;
-    }
-
-    char file = text[0];
-    char rank = text[1];
-
     if (file < 'a' || file > 'h')
     {
         return Square::None;
@@ -51,6 +44,16 @@ inline Square stringToSquare(const std::string& text)
     return static_cast<Square>(
         (rank - '1') * 8 +
         (file - 'a'));
+}
+
+inline Square stringToSquare(const std::string& text)
+{
+    if (text.size() != 2)
+    {
+        return Square::None;
+    }
+
+    return charsToSquare(text[0], text[1]);
 }
 
 inline std::string squareToString(Square square)

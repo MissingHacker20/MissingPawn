@@ -27,12 +27,9 @@ bool MoveParser::parseMove(
         return false;
     }
 
-    // Parsuj współrzędne
-    std::string fromStr = uciString.substr(0, 2);
-    std::string toStr = uciString.substr(2, 2);
-
-    Square from = stringToSquare(fromStr);
-    Square to = stringToSquare(toStr);
+    // Parsuj współrzędne bezpośrednio z wejściowego ciągu
+    Square from = charsToSquare(uciString[0], uciString[1]);
+    Square to = charsToSquare(uciString[2], uciString[3]);
 
     if (from == Square::None || to == Square::None)
     {
@@ -59,7 +56,7 @@ bool MoveParser::parseMove(
     if (uciString.length() == 5)
     {
         char promoChar = std::tolower(uciString[4]);
-        
+
         if (piece != Piece::WhitePawn && piece != Piece::BlackPawn)
         {
             return false;
@@ -129,6 +126,8 @@ std::vector<Move> MoveParser::parseMoveList(
     const std::vector<std::string>& uciMoves)
 {
     std::vector<Move> moves;
+    moves.reserve(uciMoves.size());
+
     Board tempBoard = board;
 
     for (const std::string& uci : uciMoves)

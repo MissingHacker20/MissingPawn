@@ -14,6 +14,8 @@
 #include "Foundation/Piece.h"
 #include "Move/AttackTables.h"
 
+#include <mutex>
+
 namespace Zobrist
 {
 // Prekomputowane tablice Zobrist
@@ -35,15 +37,12 @@ uint64_t splitMix64(uint64_t& state)
     return z ^ (z >> 31);
 }
 
-bool initialized = false;
+// Jednorazowa inicjalizacja jest bezpieczna wielowątkowo dzięki std::call_once,
+// więc późniejsze wywołania nie wykonują żadnej pracy.
+std::once_flag initFlag;
 
-void initializeTables()
+void initializeTablesInternal()
 {
-    if (initialized)
-    {
-        return;
-    }
-
     uint64_t seed = 0x123456789abcdef0ull;
 
     for (int piece = 0; piece < 13; piece++)
@@ -69,8 +68,27 @@ void initializeTables()
     {
         zobristEnPassant[i] = splitMix64(seed);
     }
+}
 
-    initialized = true;
+void initializeTables()
+{
+    std::call_once(initFlag, initializeTablesInternal);
+}
+
+// Gwarancja, że tablice są zainicjalizowane przed pierwszym użyciem:
+// dynamiczna inicjalizacja tej zmiennej następuje przed wejściem do main,
+// jeszcze zanim aplikacja uruchomi jakikolwiek wątek wyszukiwania.
+namespace
+{
+struct ZobristAutoInit
+{
+    ZobristAutoInit()
+    {
+        initializeTables();
+    }
+};
+
+const ZobristAutoInit autoInit;
 }
 
 bool isEnPassantValid(const Board& board, Square epSquare)
@@ -129,34 +147,8 @@ bool isEnPassantValid(const Board& board, Square epSquare)
     return (attackers & ownPawns) != 0;
 }
 
-uint64_t getPieceKey(Piece piece, Square square)
-{
-    initializeTables();
-    return zobristPiece[static_cast<int>(piece)][static_cast<int>(square)];
-}
-
-uint64_t getSideKey(ChessColor side)
-{
-    initializeTables();
-    return zobristSide[static_cast<int>(side)];
-}
-
-uint64_t getCastlingKey(uint8_t rights)
-{
-    initializeTables();
-    return zobristCastling[rights];
-}
-
-uint64_t getEnPassantKey(Square square)
-{
-    initializeTables();
-    return zobristEnPassant[static_cast<int>(square)];
-}
-
 uint64_t calculateHash(const Board& board)
 {
-    initializeTables();
-
     uint64_t hash = 0;
 
     // Pionki i figury

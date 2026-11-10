@@ -19,12 +19,35 @@
 
 namespace Zobrist
 {
+// Tablice są zainicjalizowane przed pierwszym użyciem (statyczny
+// inicjalizator w Zobrist.cpp), dlatego lekkie odczyty nie muszą
+// sprawdzać żadnej flagi przy każdym dostępie.
+extern uint64_t zobristPiece[13][64];
+extern uint64_t zobristSide[2];
+extern uint64_t zobristCastling[16];
+extern uint64_t zobristEnPassant[64];
+
 void initializeTables();
 
-uint64_t getPieceKey(Piece piece, Square square);
-uint64_t getSideKey(ChessColor side);
-uint64_t getCastlingKey(uint8_t rights);
-uint64_t getEnPassantKey(Square square);
+inline uint64_t getPieceKey(Piece piece, Square square)
+{
+    return zobristPiece[static_cast<int>(piece)][static_cast<int>(square)];
+}
+
+inline uint64_t getSideKey(ChessColor side)
+{
+    return zobristSide[static_cast<int>(side)];
+}
+
+inline uint64_t getCastlingKey(uint8_t rights)
+{
+    return zobristCastling[rights];
+}
+
+inline uint64_t getEnPassantKey(Square square)
+{
+    return zobristEnPassant[static_cast<int>(square)];
+}
 
 bool isEnPassantValid(const Board& board, Square epSquare);
 

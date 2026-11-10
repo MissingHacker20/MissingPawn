@@ -73,7 +73,9 @@ bool Fen::load(Board& board, const std::string& fen)
         return false;
     }
 
-    board.clear();
+    // Clear the board without computing the hash -
+    // the hash is computed once, after the whole position is loaded.
+    board.clearInternal();
 
     int rank = 7;
     int file = 0;

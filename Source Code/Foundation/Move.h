@@ -31,7 +31,7 @@ struct UndoInfo
     bool evalValid = false;
 };
 
-enum class MoveFlag
+enum class MoveFlag : std::uint8_t
 {
     Quiet,
 
@@ -87,10 +87,18 @@ public:
 
     std::string toUCI() const
     {
+        // Wynik to zawsze 4 lub 5 znaków — rezerwa jednorazowo
+        // eliminuje jakiekolwiek realokacje.
+        std::string text;
+        text.reserve(5);
 
-        std::string text =
-            squareToString(from) +
-            squareToString(to);
+        const int fromIndex = static_cast<int>(from);
+        const int toIndex = static_cast<int>(to);
+
+        text += static_cast<char>('a' + (fromIndex % 8));
+        text += static_cast<char>('1' + (fromIndex / 8));
+        text += static_cast<char>('a' + (toIndex % 8));
+        text += static_cast<char>('1' + (toIndex / 8));
 
         switch (flag)
         {
