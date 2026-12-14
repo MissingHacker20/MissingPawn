@@ -18,7 +18,6 @@
 // jest wypełniana WYŁĄCZNIE z danych już wygenerowanych przez silnik:
 //   - bitboardy figur i occupancy: Board
 //   - tablice ataków:              AttackTables
-//   - szachy / przypięcia:         MoveValidator::computeCheckInfo
 struct Bitboards
 {
     // Figury per kolor (0 = White, 1 = Black)
@@ -44,10 +43,6 @@ struct Bitboards
     // Pionki przeciwnika trafione przez promienie suwaków.
     Bitboard pawnBlockers[2];
 
-    // Figury szachujące króla koloru / figury przypięte króla koloru
-    Bitboard checkers[2];
-    Bitboard pinned[2];
-
     // Occupancy per kolor i cała plansza
     Bitboard occupied[2];
     Bitboard allOccupied;
@@ -58,10 +53,7 @@ struct Bitboards
     }
 
     // Wypełnia strukturę na podstawie już wygenerowanych danych planszy.
-    // `withCheckInfo=false` pomija kosztowne liczenie szachów/przypięć
-    // (checkers/pinned pozostają wyzerowane) - używane w gorącej ścieżce
-    // generatora ruchów.
     static Bitboards computeLight(const Board& board);
     static Bitboards computeHeavy(const Board& board);
-    static Bitboards compute(const Board& board, bool withCheckInfo = true);
+    static Bitboards compute(const Board& board, bool withAttacks = true);
 };

@@ -79,6 +79,10 @@ namespace
         const int startRank = white ? 1 : 6;
         const int promotionRank = white ? 7 : 0;
         Bitboard pawns = bitboards.pawns[colorIndex(side)];
+        const Square ep = board.getEnPassantSquare();
+        const int epIndex = ep == Square::None ? -1 : static_cast<int>(ep);
+        const int epFile = epIndex % 8;
+        const int epRank = epIndex / 8;
 
         while (pawns)
         {
@@ -127,19 +131,14 @@ namespace
                 }
             }
 
-            const Square ep = board.getEnPassantSquare();
-            if (ep != Square::None)
+            if (epIndex >= 0)
             {
-                const int epIndex = static_cast<int>(ep);
-                const int epFile = epIndex % 8;
-                const int epRank = epIndex / 8;
                 const int capturedIndex = epIndex + (white ? -8 : 8);
                 const Piece capturedPawn = white ? Piece::BlackPawn : Piece::WhitePawn;
                 if (std::abs(epFile - file) == 1 && epRank == rank + (white ? 1 : -1) &&
                     board.pieceAt(ep) == Piece::None && capturedIndex >= 0 && capturedIndex < 64 &&
                     board.pieceAt(static_cast<Square>(capturedIndex)) == capturedPawn &&
-                    (!capturesOnly || (captureTarget & squareBit(ep)) ||
-                     ep == board.getEnPassantSquare()))
+                    (!capturesOnly || (captureTarget & squareBit(ep))))
                     moves.add(Move(from, ep, pawn, MoveFlag::EnPassant, capturedPawn));
             }
         }
@@ -172,13 +171,59 @@ namespace
             moves.add(Move(home, c, king, MoveFlag::QueenCastle));
     }
 
-    void filterLegalMoves(const Board &board, MoveList &moves)
+    void filterLegalMoves(const Board &board, MoveList &moves,
+                          const MoveValidator::CheckInfo &checkInfo)
     {
         const int generatedCount = moves.size();
         int legalCount = 0;
         for (int read = 0; read < generatedCount; ++read)
-            if (MoveValidator::isMoveLegalSlow(board, moves[read]))
+        {
+            const Move &move = moves[read];
+            bool legal = true;
+            const bool kingMove =
+                move.piece == (board.getSideToMove() == ChessColor::White
+                                   ? Piece::WhiteKing
+                                   : Piece::BlackKing);
+
+            if (checkInfo.inCheck)
+            {
+                if (move.flag != MoveFlag::EnPassant &&
+                    move.flag != MoveFlag::KingCastle &&
+                    move.flag != MoveFlag::QueenCastle &&
+                    !kingMove)
+                {
+                    if (checkInfo.doubleCheck)
+                        legal = false;
+                    else
+                        legal = (checkInfo.evasionMask & squareBit(move.to)) != 0;
+                }
+                else if (checkInfo.doubleCheck)
+                {
+                    legal = kingMove;
+                }
+            }
+
+            if (legal)
+            {
+                const int fromIndex = static_cast<int>(move.from);
+                if (checkInfo.pinned & squareBit(move.from))
+                    legal = (checkInfo.pinRays[fromIndex] & squareBit(move.to)) != 0;
+            }
+
+            if (legal &&
+                (kingMove ||
+                 move.flag == MoveFlag::EnPassant ||
+                 move.flag == MoveFlag::KingCastle ||
+                 move.flag == MoveFlag::QueenCastle ||
+                 move.capturedPiece != Piece::None ||
+                 move.flag >= MoveFlag::PromotionKnight))
+            {
+                legal = MoveValidator::isMoveLegalSlow(board, move);
+            }
+
+            if (legal)
                 moves[legalCount++] = moves[read];
+        }
         moves.setSize(legalCount);
     }
 }
@@ -193,16 +238,20 @@ void MoveGenerator::generatePieceBlockerMoves(const Bitboards& bitboards,
 }
 
 void MoveGenerator::generateMoves(const Board &board, MoveList &moves,
-                                  const MoveValidator::CheckInfo &)
+                                  const MoveValidator::CheckInfo &checkInfo)
 {
     const Bitboards bitboards = Bitboards::computeLight(board);
-    generateMoves(board, bitboards, moves, MoveValidator::CheckInfo{});
+    generateMoves(board, bitboards, moves, checkInfo);
 }
 
 void MoveGenerator::generateMoves(const Board &board, const Bitboards &bitboards, MoveList &moves,
-                                  const MoveValidator::CheckInfo &)
+                                  const MoveValidator::CheckInfo &checkInfo)
 {
     moves.clear();
+    const MoveValidator::CheckInfo actualCheckInfo =
+        checkInfo.kingSquare == Square::None
+            ? MoveValidator::computeCheckInfo(board, board.getSideToMove())
+            : checkInfo;
     const ChessColor side = board.getSideToMove();
     const int index = colorIndex(side);
     const Bitboard target = ~bitboards.occupied[index];
@@ -223,14 +272,14 @@ void MoveGenerator::generateMoves(const Board &board, const Bitboards &bitboards
         addPieceMoves(board, bitboards, moves, side == ChessColor::White ? Piece::WhiteKing : Piece::BlackKing,
                       bitboards.kings[index], AttackTables::kingAttacks(kingSquare) & ~bitboards.occupied[index]);
     addCastlingMoves(board, moves);
-    filterLegalMoves(board, moves);
+    filterLegalMoves(board, moves, actualCheckInfo);
 }
 
 void MoveGenerator::generateCaptures(const Board &board, MoveList &moves,
-                                     const MoveValidator::CheckInfo &)
+                                     const MoveValidator::CheckInfo &checkInfo)
 {
     const Bitboards bitboards = Bitboards::computeLight(board);
-    generateCaptures(board, bitboards, moves, MoveValidator::CheckInfo{});
+    generateCaptures(board, bitboards, moves, checkInfo);
 }
 
 void MoveGenerator::generateLegalCaptures(const Board &board, MoveList &moves,
@@ -240,9 +289,13 @@ void MoveGenerator::generateLegalCaptures(const Board &board, MoveList &moves,
 }
 
 void MoveGenerator::generateCaptures(const Board &board, const Bitboards &bitboards, MoveList &moves,
-                                     const MoveValidator::CheckInfo &)
+                                     const MoveValidator::CheckInfo &checkInfo)
 {
     moves.clear();
+    const MoveValidator::CheckInfo actualCheckInfo =
+        checkInfo.kingSquare == Square::None
+            ? MoveValidator::computeCheckInfo(board, board.getSideToMove())
+            : checkInfo;
     const ChessColor side = board.getSideToMove();
     const int index = colorIndex(side);
     const int enemyIndex = colorIndex(MoveValidator::oppositeColor(side));
@@ -266,5 +319,5 @@ void MoveGenerator::generateCaptures(const Board &board, const Bitboards &bitboa
 
     // A quiet queen promotion is part of Stockfish's CAPTURES stage, so retain it here.
     // en passant was generated by addPawnMoves even though its destination is empty.
-    filterLegalMoves(board, moves);
+    filterLegalMoves(board, moves, actualCheckInfo);
 }

@@ -135,9 +135,7 @@ namespace Benchmark
         for (const PerftCase &testCase : perftCases)
         {
             if (!perftCase(testCase))
-            {
                 return false;
-            }
         }
 
         Board start;

@@ -18,18 +18,18 @@ constexpr int PieceValue[]
 {
     0,
 
-    100,   // WhitePawn
-    320,   // WhiteKnight
-    330,   // WhiteBishop
-    500,   // WhiteRook
-    900,   // WhiteQueen
+    99,   // WhitePawn
+    339,   // WhiteKnight
+    347,   // WhiteBishop
+    519,   // WhiteRook
+    918,   // WhiteQueen
     20000, // WhiteKing
 
-    100,   // BlackPawn
-    320,   // BlackKnight
-    330,   // BlackBishop
-    500,   // BlackRook
-    900,   // BlackQueen
+    99,   // BlackPawn
+    339,   // BlackKnight
+    347,   // BlackBishop
+    519,   // BlackRook
+    918,   // BlackQueen
     20000  // BlackKing
 };
 

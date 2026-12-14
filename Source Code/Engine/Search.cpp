@@ -379,8 +379,9 @@ Move Search::findBestMove(
     repetitionPath.push_back(rootKey);
 
     MoveList rootMoves;
-    const MoveValidator::CheckInfo pseudoInfo{};
-    MoveGenerator::generateMoves(board, rootMoves, pseudoInfo);
+    const MoveValidator::CheckInfo rootCheckInfo =
+        MoveValidator::computeCheckInfo(board, board.getSideToMove());
+    MoveGenerator::generateMoves(board, rootMoves, rootCheckInfo);
     if (!allowedRootMoves.empty())
     {
         MoveList filteredMoves;
@@ -396,9 +397,8 @@ Move Search::findBestMove(
     // remis i zwróciła ocenę materiałową.
     if (rootMoves.size() == 0)
     {
-        const bool inCheck =
-            MoveValidator::isKingInCheck(board, board.getSideToMove());
-        publish(true, 0, inCheck ? -MateScore : 0, inCheck, nullptr, 0);
+        publish(true, 0, rootCheckInfo.inCheck ? -MateScore : 0,
+                rootCheckInfo.inCheck, nullptr, 0);
         return Move{};
     }
 
@@ -438,9 +438,10 @@ Move Search::findBestMove(
             board.undoMove(move, undoInfo);
             break;
         }
-        MoveGenerator::generateMoves(board, oppMoves, pseudoInfo);
-        const bool oppInCheck =
-            MoveValidator::isKingInCheck(board, board.getSideToMove());
+        const MoveValidator::CheckInfo oppCheckInfo =
+            MoveValidator::computeCheckInfo(board, board.getSideToMove());
+        MoveGenerator::generateMoves(board, oppMoves, oppCheckInfo);
+        const bool oppInCheck = oppCheckInfo.inCheck;
 
         board.undoMove(move, undoInfo);
 
@@ -497,13 +498,14 @@ Move Search::findBestMove(
 
         int bestScore = -Infinity;
         int alpha = -Infinity;
-        int beta = Infinity;
+        const int beta = Infinity;
+        bool iterationCompleted = true;
 
         for (int index = 0; index < moves.size(); ++index)
         {
-            bool stop = shouldStopSearch();
-            if (stop)
+            if (shouldStopSearch())
             {
+                iterationCompleted = false;
                 break;
             }
 
@@ -516,19 +518,13 @@ Move Search::findBestMove(
 
             if (index == 0)
             {
-                // Pierwszy ruch (np. poprzedni bestMove) - pełne okno
                 score = -negamax(board, currentDepth - 1, -beta, -alpha, 1);
             }
             else
             {
-                // Zwężone okno (PVS) - szybkie odrzucenie słabszych ruchów
                 score = -negamax(board, currentDepth - 1, -alpha - 1, -alpha, 1);
-
-                // Jeśli wynik mieści się w oknie, przeszukaj pełne okno (re-search)
                 if (score > alpha && score < beta)
-                {
                     score = -negamax(board, currentDepth - 1, -beta, -alpha, 1);
-                }
             }
 
             board.undoMove(move, undoInfo);
@@ -538,24 +534,23 @@ Move Search::findBestMove(
                 bestScore = score;
                 bestMove = move;
 
-                // Store PV at root: bestMove + PV from child
                 pvTable[0][0] = bestMove;
                 const int childLength = std::max(0, std::min(pvLength[1], MaxPly - 1));
                 for (int i = 0; i < childLength && i + 1 < MaxPly; ++i)
-                {
                     pvTable[0][i + 1] = pvTable[1][i];
-                }
                 pvLength[0] = 1 + childLength;
             }
 
             alpha = std::max(alpha, score);
         }
 
-        // Jeśli czas minął, zakończ iteracyjne pogłębianie
-        if (shouldStopSearch())
+        if (!iterationCompleted || shouldStopSearch())
         {
-            break;
+            iterationCompleted = false;
         }
+
+        if (!iterationCompleted)
+            break;
 
         //--------------------------------------------------
         // Iteracja ukończona w pełni - skopiuj PV do completedPvTable
@@ -573,6 +568,7 @@ Move Search::findBestMove(
         completedDepth = currentDepth;
         completedScore = bestScore;
         completedScoreAvailable = true;
+        ttRootMove = bestMove;
 
         // The root is searched outside negamax, so publish its completed
         // result explicitly. This makes the root TT move useful on the next
@@ -650,13 +646,14 @@ int Search::quiesce(Board& board, int alpha, int beta, int ply)
     } qGuard{nodeKey, needExit};
 
     pvLength[ply] = 0;
-    const bool inCheck = MoveValidator::isKingInCheck(board, board.getSideToMove());
-    const MoveValidator::CheckInfo pseudoInfo{};
+    const MoveValidator::CheckInfo checkInfo =
+        MoveValidator::computeCheckInfo(board, board.getSideToMove());
+    const bool inCheck = checkInfo.inCheck;
     MoveList moves;
 
     if (inCheck)
     {
-        MoveGenerator::generateMoves(board, moves, pseudoInfo);
+        MoveGenerator::generateMoves(board, moves, checkInfo);
         if (moves.size() == 0)
         {
             return -MateScore + ply * 10;
@@ -674,11 +671,11 @@ int Search::quiesce(Board& board, int alpha, int beta, int ply)
             return 0;
         }
 
-        MoveGenerator::generateLegalCaptures(board, moves, pseudoInfo);
+        MoveGenerator::generateLegalCaptures(board, moves, checkInfo);
         if (moves.size() == 0)
         {
             MoveList legalMoves;
-            MoveGenerator::generateMoves(board, legalMoves, pseudoInfo);
+            MoveGenerator::generateMoves(board, legalMoves, checkInfo);
             if (legalMoves.size() == 0)
             {
                 return 0;
@@ -903,11 +900,12 @@ int Search::negamax(Board& board, int depth, int alpha, int beta, int ply)
     // A checkmate takes precedence over a draw claim at the 50-move limit.
     if (board.getHalfmoveClock() >= 100)
     {
-        if (MoveValidator::isKingInCheck(board, board.getSideToMove()))
+        const MoveValidator::CheckInfo fiftyMoveCheckInfo =
+            MoveValidator::computeCheckInfo(board, board.getSideToMove());
+        if (fiftyMoveCheckInfo.inCheck)
         {
-            const MoveValidator::CheckInfo pseudoInfo{};
             MoveList evasions;
-            MoveGenerator::generateMoves(board, evasions, pseudoInfo);
+            MoveGenerator::generateMoves(board, evasions, fiftyMoveCheckInfo);
             if (evasions.size() == 0)
             {
                 return -MateScore + ply * 10;
@@ -970,10 +968,11 @@ int Search::negamax(Board& board, int depth, int alpha, int beta, int ply)
     // Generate moves once (reused for terminal detection and search)
     //--------------------------------------------------
 
-    const MoveValidator::CheckInfo pseudoInfo{};
-
     MoveList moves;
-    MoveGenerator::generateMoves(board, moves, pseudoInfo);
+    const MoveValidator::CheckInfo checkInfo =
+        MoveValidator::computeCheckInfo(board, board.getSideToMove());
+    MoveGenerator::generateMoves(board, moves, checkInfo);
+    const bool inCheck = checkInfo.inCheck;
 
     // Verify ttMove is legal/pseudo-legal in this position
     if (ttMove.from != Square::None)
@@ -1025,7 +1024,7 @@ int Search::negamax(Board& board, int depth, int alpha, int beta, int ply)
 
     if (!pvNode && depth >= 3 && ply > 0 &&
         board.getHalfmoveClock() + depth < 100 &&
-        !MoveValidator::isKingInCheck(board, board.getSideToMove()) &&
+        !inCheck &&
         safeForNullMove(board, board.getSideToMove()))
     {
         UndoInfo nullUndo;
@@ -1102,7 +1101,7 @@ int Search::negamax(Board& board, int depth, int alpha, int beta, int ply)
     // Safe frontier pruning: at depth one, a quiet move that cannot raise the
     // static score above alpha is very unlikely to improve a non-PV node.
     // Never apply it in check or to forcing moves (captures/promotions/castling).
-    const bool inCheck = MoveValidator::isKingInCheck(board, board.getSideToMove());
+    // checkInfo/inCheck is already computed once for this negamax node.
     const int staticScore = inCheck ? 0 :
         (board.getSideToMove() == ChessColor::White ? board.getEvalScore() : -board.getEvalScore());
     const bool useFutility = !pvNode && !inCheck && depth == 1;

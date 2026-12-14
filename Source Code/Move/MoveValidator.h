@@ -27,7 +27,6 @@ public:
         Square kingSquare = Square::None;
         bool inCheck = false;
         bool doubleCheck = false;
-        Bitboard enemyAttacks = 0;       // Wszystkie pola atakowane przez przeciwnika
     };
 
     // Oblicza informacje o szachach i przyspieszaniach dla danej strony.

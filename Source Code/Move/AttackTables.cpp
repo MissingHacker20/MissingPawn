@@ -281,13 +281,11 @@ inline uint64_t slidingIndex(Bitboard occupancy, Bitboard mask)
     return packBits(occupancy, mask);
 }
 
-// Enumerate every occupancy consistent with the mask: for a mask of n bits
-// this yields 2^n boards where each masked bit is either set or clear.
 std::vector<Bitboard> enumerateOccupancies(Bitboard mask)
 {
     std::vector<Bitboard> occs;
-    int bits = std::popcount(mask);
-    int combos = 1 << bits;
+    const int bits = std::popcount(mask);
+    const int combos = 1 << bits;
     occs.reserve(combos);
     for (int i = 0; i < combos; ++i)
     {
@@ -296,8 +294,9 @@ std::vector<Bitboard> enumerateOccupancies(Bitboard mask)
         uint64_t m = mask;
         while (m)
         {
-            int b = std::countr_zero(m);
-            if (i & (1 << bit)) occ |= (1ULL << b);
+            const int b = std::countr_zero(m);
+            if (i & (1 << bit))
+                occ |= (uint64_t{1} << b);
             ++bit;
             m &= m - 1;
         }
@@ -313,23 +312,35 @@ void fillSlidingTables()
     // with no magic-number search and no collisions.
     for (int sq = 0; sq < 64; ++sq)
     {
-        auto bishopOccs = enumerateOccupancies(bishopMasks[sq]);
-        size_t bSize = static_cast<size_t>(1) << std::popcount(bishopMasks[sq]);
+        const Bitboard bishopMask = bishopMasks[sq];
+        const int bishopBits = std::popcount(bishopMask);
+        const size_t bSize = static_cast<size_t>(1) << bishopBits;
         bishopOffsets[sq] = bishopAttackTable.size();
         bishopAttackTable.resize(bishopAttackTable.size() + bSize, 0);
-        for (const auto& occ : bishopOccs)
+        for (int combo = 0; combo < (1 << bishopBits); ++combo)
         {
-            uint64_t index = slidingIndex(occ, bishopMasks[sq]);
+            Bitboard occ = 0;
+            uint64_t mask = bishopMask;
+            for (int bit = 0; mask; ++bit, mask &= mask - 1)
+                if (combo & (1 << bit))
+                    occ |= (uint64_t{1} << std::countr_zero(mask));
+            const uint64_t index = slidingIndex(occ, bishopMask);
             bishopAttackTable[bishopOffsets[sq] + index] = referenceBishopAttacks(sq, occ);
         }
 
-        auto rookOccs = enumerateOccupancies(rookMasks[sq]);
-        size_t rSize = static_cast<size_t>(1) << std::popcount(rookMasks[sq]);
+        const Bitboard rookMask = rookMasks[sq];
+        const int rookBits = std::popcount(rookMask);
+        const size_t rSize = static_cast<size_t>(1) << rookBits;
         rookOffsets[sq] = rookAttackTable.size();
         rookAttackTable.resize(rookAttackTable.size() + rSize, 0);
-        for (const auto& occ : rookOccs)
+        for (int combo = 0; combo < (1 << rookBits); ++combo)
         {
-            uint64_t index = slidingIndex(occ, rookMasks[sq]);
+            Bitboard occ = 0;
+            uint64_t mask = rookMask;
+            for (int bit = 0; mask; ++bit, mask &= mask - 1)
+                if (combo & (1 << bit))
+                    occ |= (uint64_t{1} << std::countr_zero(mask));
+            const uint64_t index = slidingIndex(occ, rookMask);
             rookAttackTable[rookOffsets[sq] + index] = referenceRookAttacks(sq, occ);
         }
     }

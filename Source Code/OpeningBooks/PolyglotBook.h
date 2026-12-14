@@ -284,7 +284,7 @@ inline int getOpeningBookMaxFullmove(const std::vector<PolyglotBookEntry> &book)
     // Follow deterministic, weighted-majority moves from the initial position,
     // resetting to the start after a dead end. This finds deep supported lines
     // without claiming a book line through positions missing from the database.
-    std::vector<PolyglotBookEntry> entries = book;
+    const std::vector<PolyglotBookEntry> &entries = book;
     Board board;
     board.setStartPosition();
     int maxFullmove = 0;

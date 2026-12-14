@@ -339,8 +339,9 @@ int TimeManager::calculateDepthFromTime(
     }
 
     MoveList legalMoves;
-    const MoveValidator::CheckInfo pseudoInfo{};
-    MoveGenerator::generateMoves(board, legalMoves, pseudoInfo);
+    const MoveValidator::CheckInfo checkInfo =
+        MoveValidator::computeCheckInfo(board, board.getSideToMove());
+    MoveGenerator::generateMoves(board, legalMoves, checkInfo);
 
     int moveCount = static_cast<int>(legalMoves.size());
     if (moveCount <= 5)

@@ -22,62 +22,6 @@
 #include <algorithm>
 #include <limits>
 
-// (Nie używamy wersji bitboardowej tutaj - patrz computeAttackBoardFromBoard poniżej)
-
-// Unia ataków strony `attacker` liczona z Board + AttackTables
-// (używana w computeCheckInfo; ta sama semantyka co wersja bitboardowa).
-static Bitboard computeAttackBoardFromBoard(const Board& board, ChessColor attacker)
-{
-    const Piece pawn   = (attacker == ChessColor::White) ? Piece::WhitePawn   : Piece::BlackPawn;
-    const Piece knight = (attacker == ChessColor::White) ? Piece::WhiteKnight : Piece::BlackKnight;
-    const Piece bishop = (attacker == ChessColor::White) ? Piece::WhiteBishop : Piece::BlackBishop;
-    const Piece rook   = (attacker == ChessColor::White) ? Piece::WhiteRook   : Piece::BlackRook;
-    const Piece queen  = (attacker == ChessColor::White) ? Piece::WhiteQueen  : Piece::BlackQueen;
-    const Piece king   = (attacker == ChessColor::White) ? Piece::WhiteKing   : Piece::BlackKing;
-
-    const Bitboard occ = board.getAllOccupancy();
-    Bitboard attacked = 0;
-
-    Bitboard bb = board.getBitboard(pawn);
-    while (bb)
-    {
-        const Square s = popLeastSignificantBit(bb);
-        attacked |= (attacker == ChessColor::White)
-            ? AttackTables::whitePawnAttacks(s)
-            : AttackTables::blackPawnAttacks(s);
-    }
-
-    bb = board.getBitboard(knight);
-    while (bb)
-    {
-        const Square s = popLeastSignificantBit(bb);
-        attacked |= AttackTables::knightAttacks(s);
-    }
-
-    bb = board.getBitboard(king);
-    while (bb)
-    {
-        const Square s = popLeastSignificantBit(bb);
-        attacked |= AttackTables::kingAttacks(s);
-    }
-
-    bb = board.getBitboard(rook) | board.getBitboard(queen);
-    while (bb)
-    {
-        const Square s = popLeastSignificantBit(bb);
-        attacked |= AttackTables::rookAttacks(s, occ);
-    }
-
-    bb = board.getBitboard(bishop) | board.getBitboard(queen);
-    while (bb)
-    {
-        const Square s = popLeastSignificantBit(bb);
-        attacked |= AttackTables::bishopAttacks(s, occ);
-    }
-
-    return attacked;
-}
-
 // Helper function: returns ray bitboard between two squares (exclusive of both ends)
 static Bitboard getBetweenRay(Square from, Square to)
 {
@@ -1248,17 +1192,9 @@ MoveValidator::CheckInfo MoveValidator::computeCheckInfo(const Board& board, Che
         return info;
 
     ChessColor enemy = oppositeColor(side);
-
-    // Compute all enemy attacks once
-    info.enemyAttacks = computeAttackBoardFromBoard(board, enemy);
-
-    // Check if king is in check
-    info.inCheck = getBit(info.enemyAttacks, info.kingSquare);
-
-    // These are needed for pin detection regardless of check status
-    int kingIdx = static_cast<int>(info.kingSquare);
-    int kingFile = kingIdx % 8;
-    int kingRank = kingIdx / 8;
+    const int kingIdx = static_cast<int>(info.kingSquare);
+    const int kingFile = kingIdx % 8;
+    const int kingRank = kingIdx / 8;
 
     const Bitboard enemyRooks = board.getBitboard(
         enemy == ChessColor::White ? Piece::WhiteRook : Piece::BlackRook);
@@ -1268,175 +1204,109 @@ MoveValidator::CheckInfo MoveValidator::computeCheckInfo(const Board& board, Che
         enemy == ChessColor::White ? Piece::WhiteQueen : Piece::BlackQueen);
     const Bitboard enemyOrthogonal = enemyRooks | enemyQueens;
     const Bitboard enemyDiagonal = enemyBishops | enemyQueens;
+    const Bitboard allOccupancy = board.getAllOccupancy();
 
-    // Find all checkers (only if in check)
-    if (info.inCheck)
+    const Piece enemyPawn =
+        enemy == ChessColor::White ? Piece::WhitePawn : Piece::BlackPawn;
+    const Piece enemyKnight =
+        enemy == ChessColor::White ? Piece::WhiteKnight : Piece::BlackKnight;
+    const Piece enemyKing =
+        enemy == ChessColor::White ? Piece::WhiteKing : Piece::BlackKing;
+    const Bitboard pawnAttackers = enemy == ChessColor::White
+        ? AttackTables::blackPawnAttacks(info.kingSquare)
+        : AttackTables::whitePawnAttacks(info.kingSquare);
+    info.checkers = pawnAttackers & board.getBitboard(enemyPawn);
+    info.checkers |= AttackTables::knightAttacks(info.kingSquare) &
+        board.getBitboard(enemyKnight);
+    info.checkers |= AttackTables::kingAttacks(info.kingSquare) &
+        board.getBitboard(enemyKing);
+
+    constexpr int CheckDirs[8][2] = {
+        {1,0},{-1,0},{0,1},{0,-1},
+        {1,1},{1,-1},{-1,1},{-1,-1}
+    };
+    for (int d = 0; d < 8; ++d)
     {
-        Bitboard enemyPawns   = board.getBitboard(enemy == ChessColor::White ? Piece::WhitePawn   : Piece::BlackPawn);
-        Bitboard enemyKnights = board.getBitboard(enemy == ChessColor::White ? Piece::WhiteKnight : Piece::BlackKnight);
-        Bitboard enemyKing    = board.getBitboard(enemy == ChessColor::White ? Piece::WhiteKing   : Piece::BlackKing);
-
-        // Pawn checks
-        // To find pawn attackers of the king, use the inverse attack mask:
-        // white pawns attack upward, so a white pawn checking this square is
-        // found through the black-pawn mask (and vice versa).
-        Bitboard pawnAttacks = (enemy == ChessColor::White)
-            ? AttackTables::blackPawnAttacks(info.kingSquare)
-            : AttackTables::whitePawnAttacks(info.kingSquare);
-        info.checkers |= (pawnAttacks & enemyPawns);
-
-        // Knight checks
-        Bitboard knightAttacks = AttackTables::knightAttacks(info.kingSquare);
-        info.checkers |= (knightAttacks & enemyKnights);
-
-        // King checks (adjacent)
-        Bitboard kingAttacks = AttackTables::kingAttacks(info.kingSquare);
-        info.checkers |= (kingAttacks & enemyKing);
-
-        // Slider checks (bishop/rook/queen) - ray from king outward
-        constexpr int RookDirs[4][2]   = {{1,0},{-1,0},{0,1},{0,-1}};
-        constexpr int BishopDirs[4][2] = {{1,1},{1,-1},{-1,1},{-1,-1}};
-
-        // Orthogonal rays
-        for (int d = 0; d < 4; ++d)
+        int file = kingFile + CheckDirs[d][0];
+        int rank = kingRank + CheckDirs[d][1];
+        while (file >= 0 && file < 8 && rank >= 0 && rank < 8)
         {
-            int f = kingFile + RookDirs[d][0];
-            int r = kingRank + RookDirs[d][1];
-            while (f >= 0 && f < 8 && r >= 0 && r < 8)
+            const Square square = static_cast<Square>(rank * 8 + file);
+            const Bitboard squareMask = Bitboard{1} << static_cast<int>(square);
+            if (allOccupancy & squareMask)
             {
-                Square sq = static_cast<Square>(r * 8 + f);
-                Piece piece = board.pieceAt(sq);
-                if (piece != Piece::None)
-                {
-                    if (getBit(enemyOrthogonal, sq))
-                        info.checkers |= (1ULL << static_cast<int>(sq));
-                    break;
-                }
-                f += RookDirs[d][0];
-                r += RookDirs[d][1];
+                const Bitboard enemySliders =
+                    d < 4 ? enemyOrthogonal : enemyDiagonal;
+                if (enemySliders & squareMask)
+                    info.checkers |= squareMask;
+                break;
             }
+            file += CheckDirs[d][0];
+            rank += CheckDirs[d][1];
         }
+    }
 
-        // Diagonal rays
-        for (int d = 0; d < 4; ++d)
-        {
-            int f = kingFile + BishopDirs[d][0];
-            int r = kingRank + BishopDirs[d][1];
-            while (f >= 0 && f < 8 && r >= 0 && r < 8)
-            {
-                Square sq = static_cast<Square>(r * 8 + f);
-                Piece piece = board.pieceAt(sq);
-                if (piece != Piece::None)
-                {
-                    if (getBit(enemyDiagonal, sq))
-                        info.checkers |= (1ULL << static_cast<int>(sq));
-                    break;
-                }
-                f += BishopDirs[d][0];
-                r += BishopDirs[d][1];
-            }
-        }
+    info.inCheck = info.checkers != 0;
+    info.doubleCheck = countBits(info.checkers) >= 2;
 
-        info.doubleCheck = (countBits(info.checkers) >= 2);
-
-        if (!info.doubleCheck)
-        {
-            info.evasionMask = info.checkers;
-            if (info.checkers)
-            {
-                const Square checker = static_cast<Square>(
-                    std::countr_zero(info.checkers));
-                const Piece checkerPiece = board.pieceAt(checker);
-                const bool slider = checkerPiece == Piece::WhiteBishop ||
-                    checkerPiece == Piece::BlackBishop ||
-                    checkerPiece == Piece::WhiteRook ||
-                    checkerPiece == Piece::BlackRook ||
-                    checkerPiece == Piece::WhiteQueen ||
-                    checkerPiece == Piece::BlackQueen;
-                if (slider)
-                    info.evasionMask |= getBetweenRay(info.kingSquare, checker);
-            }
-        }
-        else
-        {
-            info.evasionMask = 0;
-        }
+    if (info.doubleCheck)
+    {
+        info.evasionMask = 0;
+    }
+    else if (info.inCheck)
+    {
+        info.evasionMask = info.checkers;
+        const Square checker = static_cast<Square>(
+            std::countr_zero(info.checkers));
+        if (getBit(enemyOrthogonal | enemyDiagonal, checker))
+            info.evasionMask |= getBetweenRay(info.kingSquare, checker);
     }
 
     // Find pins using the general king -> own piece -> enemy slider pattern.
     // The pinned piece may be a pawn, knight, bishop, rook, or queen; the
     // geometry of the pin is determined only by the ray and enemy slider.
-    const Piece ownKing = side == ChessColor::White ? Piece::WhiteKing : Piece::BlackKing;
-    Bitboard pinnedCandidates = board.getOccupancy(side) & ~board.getBitboard(ownKing);
-
-    // Scan every ray from the king. The first occupied square is the only
-    // possible pinned piece; the next occupied square must be an enemy slider.
-    Bitboard sliders = pinnedCandidates;
-    while (sliders)
+    constexpr int AllDirs[8][2] = {
+        {1,0},{-1,0},{0,1},{0,-1},
+        {1,1},{1,-1},{-1,1},{-1,-1}
+    };
+    const Bitboard ownOccupancy = board.getOccupancy(side);
+    for (int d = 0; d < 8; ++d)
     {
-        Square sliderSq = popLeastSignificantBit(sliders);
+        int f = kingFile + AllDirs[d][0];
+        int r = kingRank + AllDirs[d][1];
+        Square candidate = Square::None;
 
-        // Check each direction from the king through this candidate.
-        // Any own piece can be pinned; only the enemy piece behind it
-        // determines whether the ray is orthogonal or diagonal.
-
-        // Check each direction from king through this candidate
-        constexpr int AllDirs[8][2] = {
-            {1,0},{-1,0},{0,1},{0,-1},  // orthogonal
-            {1,1},{1,-1},{-1,1},{-1,-1} // diagonal
-        };
-
-        for (int d = 0; d < 8; ++d)
+        while (f >= 0 && f < 8 && r >= 0 && r < 8)
         {
-            int f = kingFile + AllDirs[d][0];
-            int r = kingRank + AllDirs[d][1];
-            bool foundOwnSlider = false;
-
-            while (f >= 0 && f < 8 && r >= 0 && r < 8)
+            const Square square = static_cast<Square>(r * 8 + f);
+            const Bitboard squareMask = Bitboard{1} << static_cast<int>(square);
+            if (allOccupancy & squareMask)
             {
-                Square sq = static_cast<Square>(r * 8 + f);
-                Piece piece = board.pieceAt(sq);
-
-                if (piece != Piece::None)
+                if (candidate == Square::None)
                 {
-                    if (sq == sliderSq)
-                    {
-                        foundOwnSlider = true;
-                    }
+                    if (ownOccupancy & squareMask)
+                        candidate = square;
                     else
-                    {
-                        // Found a blocker before or after our slider
-                        if (foundOwnSlider)
-                        {
-                            // Check if blocker is enemy slider of correct type
-                            bool isOrtho = (d < 4);
-                            bool isDiag  = (d >= 4);
-
-                            if ((isOrtho && getBit(enemyOrthogonal, sq)) ||
-                                (isDiag && getBit(enemyDiagonal, sq)))
-                            {
-                                // This piece is pinned!
-                                info.pinned |= (1ULL << static_cast<int>(sliderSq));
-
-                                // A pinned piece may move only on the pin line,
-                                // including a capture of the pinning slider. Do
-                                // not extend the ray beyond that slider: those
-                                // squares are not reachable without leaving the
-                                // king exposed (and could incorrectly allow a
-                                // pinned rook to move off the line).
-                                Bitboard ray = getBetweenRay(info.kingSquare, sq) |
-                                    (1ULL << static_cast<int>(sliderSq)) |
-                                    (1ULL << static_cast<int>(sq));
-
-                                info.pinRays[static_cast<int>(sliderSq)] = ray;
-                            }
-                        }
                         break;
-                    }
                 }
-                f += AllDirs[d][0];
-                r += AllDirs[d][1];
+                else
+                {
+                    const Bitboard enemySliders =
+                        d < 4 ? enemyOrthogonal : enemyDiagonal;
+                    if (enemySliders & squareMask)
+                    {
+                        info.pinned |= Bitboard{1} << static_cast<int>(candidate);
+                        info.pinRays[static_cast<int>(candidate)] =
+                            getBetweenRay(info.kingSquare, square) |
+                            (Bitboard{1} << static_cast<int>(candidate)) |
+                            squareMask;
+                    }
+                    break;
+                }
             }
+
+            f += AllDirs[d][0];
+            r += AllDirs[d][1];
         }
     }
 

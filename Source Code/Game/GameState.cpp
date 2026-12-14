@@ -27,21 +27,18 @@ GameResult GameState::getResult(const Board& board)
         return GameResult::ThreefoldRepetition;
     }
 
-    // generateMoves wymaga nie-const Board& (do sprawdzania legalności przez
-    // makeMove/undoMove). Ponieważ getResult jest const, używamy lokalnej kopii.
-    Board copy = board;
+    const ChessColor side = board.getSideToMove();
+    const MoveValidator::CheckInfo checkInfo =
+        MoveValidator::computeCheckInfo(board, side);
     MoveList legalMoves;
-    const MoveValidator::CheckInfo pseudoInfo{};
-    // generateMoves() already returns legal moves; do not filter the list twice.
-    MoveGenerator::generateMoves(copy, legalMoves, pseudoInfo);
+    MoveGenerator::generateMoves(board, legalMoves, checkInfo);
 
     if (legalMoves.size() != 0)
     {
         return GameResult::Playing;
     }
 
-    const ChessColor side = board.getSideToMove();
-    if (!MoveValidator::isKingInCheck(board, side))
+    if (!checkInfo.inCheck)
     {
         return GameResult::Stalemate;
     }

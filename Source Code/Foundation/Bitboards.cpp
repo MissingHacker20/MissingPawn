@@ -11,7 +11,6 @@
 #include "Foundation/Bitboards.h"
 
 #include "Move/AttackTables.h"
-#include "Move/MoveValidator.h"
 
 Bitboards Bitboards::computeLight(const Board& board)
 {
@@ -42,7 +41,6 @@ Bitboards Bitboards::computeLight(const Board& board)
 Bitboards Bitboards::computeHeavy(const Board& board)
 {
     Bitboards bb = computeLight(board);
-    const ChessColor colors[2] = { ChessColor::White, ChessColor::Black };
 
     for (int c = 0; c < 2; ++c)
     {
@@ -60,10 +58,6 @@ Bitboards Bitboards::computeHeavy(const Board& board)
         while (pieces) bb.rookAttacks[c] |= AttackTables::rookAttacks(popLeastSignificantBit(pieces), bb.allOccupied);
         pieces = bb.queens[c];
         while (pieces) bb.queenAttacks[c] |= AttackTables::queenAttacks(popLeastSignificantBit(pieces), bb.allOccupied);
-
-        const MoveValidator::CheckInfo info = MoveValidator::computeCheckInfo(board, colors[c]);
-        bb.checkers[c] = info.checkers;
-        bb.pinned[c] = info.pinned;
     }
 
     const Bitboard allPawns = bb.pawns[0] | bb.pawns[1];
@@ -107,8 +101,8 @@ Bitboards Bitboards::computeHeavy(const Board& board)
     return bb;
 }
 
-Bitboards Bitboards::compute(const Board& board, bool withCheckInfo)
+Bitboards Bitboards::compute(const Board& board, bool withAttacks)
 {
-    if (!withCheckInfo) return computeLight(board);
+    if (!withAttacks) return computeLight(board);
     return computeHeavy(board);
 }

@@ -279,7 +279,9 @@ void UCI::commandGo(
     if (!params.searchMoves.empty())
     {
         MoveList legalMoves;
-        MoveGenerator::generateMoves(board, legalMoves, MoveValidator::CheckInfo{});
+        const MoveValidator::CheckInfo checkInfo =
+            MoveValidator::computeCheckInfo(board, board.getSideToMove());
+        MoveGenerator::generateMoves(board, legalMoves, checkInfo);
         for (const std::string& uciMove : params.searchMoves)
         {
             Move move;
