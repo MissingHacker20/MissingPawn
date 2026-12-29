@@ -86,24 +86,24 @@ bool isKnightOnEdge(int file, int rank)
 
 std::pair<int, int> KnightEvaluation::evaluatePair(const Board& board, const Bitboards& bitboards, ChessColor color)
 {
-    constexpr int MaterialMG = 3387;
-    constexpr int MaterialEG = 3272;
+    constexpr int MaterialMG = 3817;
+    constexpr int MaterialEG = 3237;
     constexpr int CenterBonusMaxMG = 271;
     constexpr int CenterBonusMaxEG = 277;
-    constexpr int EdgePenaltyMG = 55;
-    constexpr int EdgePenaltyEG = 4;
-    constexpr int OutpostBonusMG = 324;
-    constexpr int OutpostBonusEG = 263;
-    constexpr int MobBonusPerSquareMG = 129;
-    constexpr int MobBonusPerSquareEG = 43;
+    constexpr int EdgePenaltyMG = -82;
+    constexpr int EdgePenaltyEG = -1;
+    constexpr int OutpostBonusMG = 414;
+    constexpr int OutpostBonusEG = 290;
+    constexpr int MobBonusPerSquareMG = 140;
+    constexpr int MobBonusPerSquareEG = -34;
     constexpr int MobMaxMG = 400;
     constexpr int MobMaxEG = 400;
     constexpr int MobilityFloorMG = 50;
     constexpr int MobilityFloorEG = 50;
-    constexpr int CenterDistanceWeightMG = 0;
-    constexpr int CenterDistanceWeightEG = 61;
-    constexpr int ConnectedKnightsBonusMG = 170;
-    constexpr int ConnectedKnightsBonusEG = 138;
+    constexpr int CenterDistanceWeightMG = 6;
+    constexpr int CenterDistanceWeightEG = -59;
+    constexpr int ConnectedKnightsBonusMG = 6;
+    constexpr int ConnectedKnightsBonusEG = -36;
 
     const int idx = Bitboards::indexOf(color);
     int mgScore = 0;
@@ -129,8 +129,8 @@ std::pair<int, int> KnightEvaluation::evaluatePair(const Board& board, const Bit
 
         if (isKnightOnEdge(file, rank))
         {
-            mgScore -= EdgePenaltyMG;
-            egScore -= EdgePenaltyEG;
+            mgScore += EdgePenaltyMG;
+            egScore += EdgePenaltyEG;
         }
 
         if (isKnightOutpost(board, bitboards, color, file, rank))
@@ -151,6 +151,50 @@ std::pair<int, int> KnightEvaluation::evaluatePair(const Board& board, const Bit
     }
 
     return {mgScore, egScore};
+}
+
+std::vector<int16_t> KnightEvaluation::getTexelFeatureTrace(const Board& board, const Bitboards& bitboards, ChessColor color)
+{
+    const int idx = Bitboards::indexOf(color);
+    std::vector<int16_t> trace;
+    trace.reserve(6);
+
+    int knightCount = 0;
+    int centerDistSum = 0;
+    int edgePenaltyCount = 0;
+    int outpostCount = 0;
+    int mobilitySum = 0;
+
+    Bitboard knights = bitboards.knights[idx];
+    while (knights)
+    {
+        const Square square = popLeastSignificantBit(knights);
+        const int index = static_cast<int>(square);
+        const int file = index % 8;
+        const int rank = index / 8;
+
+        ++knightCount;
+
+        const double centerDist = std::abs(file - 3.5) + std::abs(rank - 3.5);
+        centerDistSum += static_cast<int>(centerDist * 10);
+
+        if (isKnightOnEdge(file, rank)) ++edgePenaltyCount;
+        if (isKnightOutpost(board, bitboards, color, file, rank)) ++outpostCount;
+
+        const int mobility = countKnightMobility(bitboards, color, square);
+        mobilitySum += mobility;
+    }
+
+    const int connectedKnights = knightCount >= 2 ? 1 : 0;
+
+    trace.push_back(static_cast<int16_t>(knightCount));
+    trace.push_back(static_cast<int16_t>(centerDistSum));
+    trace.push_back(static_cast<int16_t>(edgePenaltyCount));
+    trace.push_back(static_cast<int16_t>(outpostCount));
+    trace.push_back(static_cast<int16_t>(mobilitySum));
+    trace.push_back(static_cast<int16_t>(connectedKnights));
+
+    return trace;
 }
 
 int KnightEvaluation::evaluate(const Board& board, const Bitboards& bitboards, ChessColor color)

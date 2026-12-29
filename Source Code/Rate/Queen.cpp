@@ -19,18 +19,18 @@
 
 namespace
 {
-constexpr int QueenMaterialMG = 9180;
-constexpr int QueenMaterialEG = 9179;
-constexpr int EarlyQueenPenaltyMG = 45;
-constexpr int EarlyQueenPenaltyEG = 95;
-constexpr int QueenMobilityPerSquareMG = 45;
-constexpr int QueenMobilityPerSquareEG = 95;
+constexpr int QueenMaterialMG = 10081;
+constexpr int QueenMaterialEG = 10000;
+constexpr int EarlyQueenPenaltyMG = -38;
+constexpr int EarlyQueenPenaltyEG = -95;
+constexpr int QueenMobilityPerSquareMG = 17;
+constexpr int QueenMobilityPerSquareEG = 149;
 constexpr int QueenMobilityCapMG = 400;
 constexpr int QueenMobilityCapEG = 400;
 constexpr int QueenMobilityOffsetMG = 50;
 constexpr int QueenMobilityOffsetEG = 50;
-constexpr int QueenCenterBonusMG = 158;
-constexpr int QueenCenterBonusEG = 186;
+constexpr int QueenCenterBonusMG = 37;
+constexpr int QueenCenterBonusEG = 24;
 int countQueenMobility(const Bitboards& bitboards, ChessColor color, Square from)
 {
     Bitboard attacks = AttackTables::queenAttacks(from, bitboards.allOccupied);
@@ -71,9 +71,8 @@ std::pair<int, int> QueenEvaluation::evaluatePair(const Board& /*board*/, const 
     constexpr int MobMaxMG = QueenMobilityCapMG, MobMaxEG = QueenMobilityCapEG;
     constexpr int CenterBonusMG = QueenCenterBonusMG, CenterBonusEG = QueenCenterBonusEG;
     constexpr int MobilityFloorMG = QueenMobilityOffsetMG, MobilityFloorEG = QueenMobilityOffsetEG;
-    constexpr int VulnerableToMinorOrPawnPenaltyMG = 108, VulnerableToMinorOrPawnPenaltyEG = 116;
+    constexpr int VulnerableToMinorOrPawnPenaltyMG = -810, VulnerableToMinorOrPawnPenaltyEG = -116;
     constexpr int EarlyQueenPenaltyMG = ::EarlyQueenPenaltyMG, EarlyQueenPenaltyEG = ::EarlyQueenPenaltyEG;
-
     const int idx = Bitboards::indexOf(color);
     int mgScore = 0;
     int egScore = 0;
@@ -99,8 +98,8 @@ std::pair<int, int> QueenEvaluation::evaluatePair(const Board& /*board*/, const 
         // exposed to attack while the minor pieces still block development.
         if (queenIsExposedEarly(bitboards, color, square))
         {
-            mgScore -= EarlyQueenPenaltyMG;
-            egScore -= EarlyQueenPenaltyEG;
+            mgScore += EarlyQueenPenaltyMG;
+            egScore += EarlyQueenPenaltyEG;
         }
 
         const int mobility = countQueenMobility(bitboards, color, square);
@@ -113,12 +112,60 @@ std::pair<int, int> QueenEvaluation::evaluatePair(const Board& /*board*/, const 
             bitboards.bishopAttacks[Bitboards::indexOf(enemy)];
         if (getBit(enemyMinorPawn, square))
         {
-            mgScore -= VulnerableToMinorOrPawnPenaltyMG;
-            egScore -= VulnerableToMinorOrPawnPenaltyEG;
+            mgScore += VulnerableToMinorOrPawnPenaltyMG;
+            egScore += VulnerableToMinorOrPawnPenaltyEG;
         }
     }
 
     return {mgScore, egScore};
+}
+
+std::vector<int16_t> QueenEvaluation::getTexelFeatureTrace(const Board& /*board*/, const Bitboards& bitboards, ChessColor color)
+{
+    const int idx = Bitboards::indexOf(color);
+    std::vector<int16_t> trace;
+    trace.reserve(5);
+
+    int queenCount = 0;
+    int centerDistSum = 0;
+    int earlyPenaltyCount = 0;
+    int mobilitySum = 0;
+    int vulnerableCount = 0;
+
+    Bitboard queens = bitboards.queens[idx];
+    while (queens)
+    {
+        const Square square = popLeastSignificantBit(queens);
+        const int file = static_cast<int>(square) % 8;
+        const int rank = static_cast<int>(square) / 8;
+
+        ++queenCount;
+
+        const int centerDistance =
+            std::abs(file - 3) + std::abs(file - 4) +
+            std::abs(rank - 3) + std::abs(rank - 4);
+        const int centerSteps = (centerDistance - 2) / 2;
+        centerDistSum += centerSteps;
+
+        if (queenIsExposedEarly(bitboards, color, square)) ++earlyPenaltyCount;
+
+        const int mobility = countQueenMobility(bitboards, color, square);
+        mobilitySum += mobility;
+
+        const ChessColor enemy = color == ChessColor::White ? ChessColor::Black : ChessColor::White;
+        const Bitboard enemyMinorPawn = bitboards.pawnAttacks[Bitboards::indexOf(enemy)] |
+            bitboards.knightAttacks[Bitboards::indexOf(enemy)] |
+            bitboards.bishopAttacks[Bitboards::indexOf(enemy)];
+        if (getBit(enemyMinorPawn, square)) ++vulnerableCount;
+    }
+
+    trace.push_back(static_cast<int16_t>(queenCount));
+    trace.push_back(static_cast<int16_t>(centerDistSum));
+    trace.push_back(static_cast<int16_t>(earlyPenaltyCount));
+    trace.push_back(static_cast<int16_t>(mobilitySum));
+    trace.push_back(static_cast<int16_t>(vulnerableCount));
+
+    return trace;
 }
 
 int QueenEvaluation::evaluate(const Board& board, const Bitboards& bitboards, ChessColor color)

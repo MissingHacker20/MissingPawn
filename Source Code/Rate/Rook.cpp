@@ -182,17 +182,17 @@ int rookCutOffLevel(const Bitboards& bitboards, ChessColor color, int rookFile, 
 
 static std::pair<int, int> calculateRookScorePair(const Board& board, const Bitboards& bitboards, ChessColor color)
 {
-    constexpr int MaterialMG = 5192, MaterialEG = 5194;
-    constexpr int OpenFileBonusMG = 273, OpenFileBonusEG = 275;
-    constexpr int SemiOpenFileBonusMG = 185, SemiOpenFileBonusEG = 131;
-    constexpr int SeventhRankBonusMG = 271, SeventhRankBonusEG = 281;
-    constexpr int KingFileBonusMG = 119, KingFileBonusEG = 134;
-    constexpr int RooksConnectedBonusMG = 180, RooksConnectedBonusEG = 180;
-    constexpr int RookQueenBatteryBonusMG = 179, RookQueenBatteryBonusEG = 178;
-    constexpr int PassedPawnSupportBonusMG = 145, PassedPawnSupportBonusEG = 333;
-    constexpr int VulnerableToMinorOrPawnPenaltyMG = 8, VulnerableToMinorOrPawnPenaltyEG = 6;
+    constexpr int MaterialMG = 5926, MaterialEG = 4647;
+    constexpr int OpenFileBonusMG = 339, OpenFileBonusEG = 275;
+    constexpr int SemiOpenFileBonusMG = 165, SemiOpenFileBonusEG = 14;
+    constexpr int SeventhRankBonusMG = -73, SeventhRankBonusEG = 36;
+    constexpr int KingFileBonusMG = 117, KingFileBonusEG = 134;
+    constexpr int RooksConnectedBonusMG = 56, RooksConnectedBonusEG = 180;
+    constexpr int RookQueenBatteryBonusMG = 1, RookQueenBatteryBonusEG = 3;
+    constexpr int PassedPawnSupportBonusMG = 168, PassedPawnSupportBonusEG = 333;
+    constexpr int VulnerableToMinorOrPawnPenaltyMG = -1078, VulnerableToMinorOrPawnPenaltyEG = -6;
     constexpr int RookCutoffMediumBonusMG = 150, RookCutoffMediumBonusEG = 150;
-    constexpr int RookCutoffStrongBonusMG = 281, RookCutoffStrongBonusEG = 293;
+    constexpr int RookCutoffStrongBonusMG = 1, RookCutoffStrongBonusEG = 293;
 
     const int idx = Bitboards::indexOf(color);
     const int seventhRank = color == ChessColor::White ? 6 : 1;
@@ -271,8 +271,8 @@ static std::pair<int, int> calculateRookScorePair(const Board& board, const Bitb
             bitboards.bishopAttacks[Bitboards::indexOf(enemy)];
         if (getBit(enemyMinorPawn, square))
         {
-            mgScore -= VulnerableToMinorOrPawnPenaltyMG;
-            egScore -= VulnerableToMinorOrPawnPenaltyEG;
+            mgScore += VulnerableToMinorOrPawnPenaltyMG;
+            egScore += VulnerableToMinorOrPawnPenaltyEG;
         }
         if (rookQueenBattery(bitboards, color, square))
         {
@@ -294,6 +294,78 @@ static std::pair<int, int> calculateRookScorePair(const Board& board, const Bitb
 std::pair<int, int> RookEvaluation::evaluatePair(const Board& board, const Bitboards& bitboards, ChessColor color)
 {
     return calculateRookScorePair(board, bitboards, color);
+}
+
+std::vector<int16_t> RookEvaluation::getTexelFeatureTrace(const Board& board, const Bitboards& bitboards, ChessColor color)
+{
+    const int idx = Bitboards::indexOf(color);
+    const int seventhRank = color == ChessColor::White ? 6 : 1;
+    std::vector<int16_t> trace;
+    trace.reserve(11);
+
+    int rookCount = 0;
+    int openFileCount = 0;
+    int semiOpenFileCount = 0;
+    int seventhRankCount = 0;
+    int kingFileCount = 0;
+    int passedPawnSupportCount = 0;
+    int cutoffMediumCount = 0;
+    int cutoffStrongCount = 0;
+    int vulnerableCount = 0;
+    int queenBatteryCount = 0;
+
+    Bitboard rooks = bitboards.rooks[idx];
+    while (rooks)
+    {
+        const Square square = popLeastSignificantBit(rooks);
+        const int index = static_cast<int>(square);
+        const int file = index % 8;
+        const int rank = index / 8;
+
+        ++rookCount;
+
+        const int ownPawnsOnFile = countPawnsOnFile(bitboards, color, file);
+        if (ownPawnsOnFile == 0)
+        {
+            const ChessColor enemyColor = (color == ChessColor::White) ? ChessColor::Black : ChessColor::White;
+            const int enemyPawnsOnFile = countPawnsOnFile(bitboards, enemyColor, file);
+            if (enemyPawnsOnFile == 0)
+                ++openFileCount;
+            else
+                ++semiOpenFileCount;
+        }
+
+        if (rank == seventhRank) ++seventhRankCount;
+        if (rookOnKingFile(board, color, file)) ++kingFileCount;
+        if (rookBehindPassedPawn(bitboards, color, file, rank)) ++passedPawnSupportCount;
+
+        const int cutOffLevel = rookCutOffLevel(bitboards, color, file, rank);
+        if (cutOffLevel >= 3) ++cutoffStrongCount;
+        else if (cutOffLevel >= 2) ++cutoffMediumCount;
+
+        const ChessColor enemy = color == ChessColor::White ? ChessColor::Black : ChessColor::White;
+        const Bitboard enemyMinorPawn = bitboards.pawnAttacks[Bitboards::indexOf(enemy)] |
+            bitboards.knightAttacks[Bitboards::indexOf(enemy)] |
+            bitboards.bishopAttacks[Bitboards::indexOf(enemy)];
+        if (getBit(enemyMinorPawn, square)) ++vulnerableCount;
+        if (rookQueenBattery(bitboards, color, square)) ++queenBatteryCount;
+    }
+
+    const int rooksConnected = (rookCount >= 2 && areRooksConnected(bitboards, color)) ? 1 : 0;
+
+    trace.push_back(static_cast<int16_t>(rookCount));
+    trace.push_back(static_cast<int16_t>(openFileCount));
+    trace.push_back(static_cast<int16_t>(semiOpenFileCount));
+    trace.push_back(static_cast<int16_t>(seventhRankCount));
+    trace.push_back(static_cast<int16_t>(kingFileCount));
+    trace.push_back(static_cast<int16_t>(passedPawnSupportCount));
+    trace.push_back(static_cast<int16_t>(cutoffMediumCount));
+    trace.push_back(static_cast<int16_t>(cutoffStrongCount));
+    trace.push_back(static_cast<int16_t>(vulnerableCount));
+    trace.push_back(static_cast<int16_t>(queenBatteryCount));
+    trace.push_back(static_cast<int16_t>(rooksConnected));
+
+    return trace;
 }
 
 int RookEvaluation::evaluate(const Board& board, const Bitboards& bitboards, ChessColor color)

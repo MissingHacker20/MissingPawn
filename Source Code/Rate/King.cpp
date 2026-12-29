@@ -84,23 +84,23 @@ std::pair<int, int> KingEvaluation::evaluatePair(const Board& board, const Bitbo
     const Bitboard ownPawns = bitboards.pawns[idx];
 
     // King safety uses separate MG/EG weights for the shield, pressure and files.
-    constexpr int KingShieldCenterMG = 154;
-    constexpr int KingShieldSideMG = 175;
-    constexpr int KingShieldCenterEG = 66;
-    constexpr int KingShieldSideEG = 0;
-    constexpr int KingPressureBaseMG = 64;
+    constexpr int KingShieldCenterMG = 133;
+    constexpr int KingShieldSideMG = 229;
+    constexpr int KingShieldCenterEG = -111;
+    constexpr int KingShieldSideEG = -81;
+    constexpr int KingPressureBaseMG = 232;
     constexpr int KingPressureScaleMG = 4;
     constexpr int KingPressureCapMG = 35;
-    constexpr int KingOpenFilePenaltyMG = 181;
-    constexpr int KingPressureBaseEG = 3;
+    constexpr int KingOpenFilePenaltyMG = -227;
+    constexpr int KingOpenFilePenaltyEG = 38;
+    constexpr int KingPressureBaseEG = 79;
     constexpr int KingPressureScaleEG = 2;
     constexpr int KingPressureCapEG = KingPressureCapMG;
-    constexpr int KingOpenFilePenaltyEG = 18;
-    constexpr int KingNoDefendersPenaltyMG = 35;
-    constexpr int KingNoDefendersPenaltyEG = 13;
-    constexpr int KingActivityBaseEG = 252;
-    constexpr int KingActivityDistanceWeightEG = 100;
-    constexpr int KingPawnProximityWeightEG = 45;
+    constexpr int KingNoDefendersPenaltyMG = -49;
+    constexpr int KingNoDefendersPenaltyEG = 9;
+    constexpr int KingActivityBaseEG = 1213;
+    constexpr int KingActivityDistanceWeightEG = -63;
+    constexpr int KingPawnProximityWeightEG = 65;
 
     int mg = 0;
     int shield_mg = 0;
@@ -117,23 +117,23 @@ std::pair<int, int> KingEvaluation::evaluatePair(const Board& board, const Bitbo
     mg += shield_mg;
 
     const int pressure = countKingZoneAttacks(bitboards, color);
-    const int pressurePenaltyMG = pressure * (KingPressureBaseMG
+    const int pressurePenaltyMG = -pressure * (KingPressureBaseMG
         + std::min(KingPressureCapMG, pressure * KingPressureScaleMG));
     const int openFilePenaltyMG = countOpenFilesNearKing(bitboards, color) * KingOpenFilePenaltyMG;
-    const int pressurePenaltyEG = pressure * (KingPressureBaseEG
+    const int pressurePenaltyEG = -pressure * (KingPressureBaseEG
         + std::min(KingPressureCapEG, pressure * KingPressureScaleEG));
     const int openFilePenaltyEG = countOpenFilesNearKing(bitboards, color) * KingOpenFilePenaltyEG;
-    mg -= pressurePenaltyMG;
-    mg -= openFilePenaltyMG;
-    int egSafety = -(pressurePenaltyEG + openFilePenaltyEG);
+    mg += pressurePenaltyMG;
+    mg += openFilePenaltyMG;
+    int egSafety = (pressurePenaltyEG + openFilePenaltyEG);
 
     Bitboard kingZone = AttackTables::kingAttacks(kingSquare) | (1ULL << index);
     const Bitboard defenders = bitboards.knights[idx] | bitboards.bishops[idx] |
                                bitboards.rooks[idx] | bitboards.queens[idx];
     if ((defenders & kingZone) == 0)
     {
-        mg -= KingNoDefendersPenaltyMG;
-        egSafety -= KingNoDefendersPenaltyEG;
+        mg += KingNoDefendersPenaltyMG;
+        egSafety += KingNoDefendersPenaltyEG;
     }
 
     // King activity (EG): centralisation plus proximity to the nearest own pawn.
@@ -153,6 +153,68 @@ std::pair<int, int> KingEvaluation::evaluatePair(const Board& board, const Bitbo
     // Płynne taperowanie: MG King Safety × phase + EG King Activity × (1 - phase)
     // King safety naturalnie znika w końcówce, king activity rośnie.
     return {mg, eg};
+}
+
+std::vector<int16_t> KingEvaluation::getTexelFeatureTrace(const Board& board, const Bitboards& bitboards, ChessColor color)
+{
+    const Square kingSquare = board.getKingSquare(color);
+    if (kingSquare == Square::None)
+    {
+        return {0, 0, 0, 0, 0, 0, 0, 0};
+    }
+
+    const int index = static_cast<int>(kingSquare);
+    const int file = index % 8;
+    const int rank = index / 8;
+
+    const int idx = Bitboards::indexOf(color);
+    const Bitboard ownPawns = bitboards.pawns[idx];
+
+    int shieldCenterCount = 0;
+    int shieldSideCount = 0;
+    const int shieldRank = rank + ((color == ChessColor::White) ? 1 : -1);
+    if (shieldRank >= 0 && shieldRank < 8)
+        for (int f = file - 1; f <= file + 1; ++f)
+            if (f >= 0 && f < 8 && getBit(ownPawns, static_cast<Square>(shieldRank * 8 + f)))
+            {
+                if (f == file) ++shieldCenterCount;
+                else ++shieldSideCount;
+            }
+
+    const int pressure = countKingZoneAttacks(bitboards, color);
+    const int openFileCount = countOpenFilesNearKing(bitboards, color);
+
+    Bitboard kingZone = AttackTables::kingAttacks(kingSquare) | (1ULL << index);
+    const Bitboard defenders = bitboards.knights[idx] | bitboards.bishops[idx] |
+                               bitboards.rooks[idx] | bitboards.queens[idx];
+    const int noDefenders = (defenders & kingZone) == 0 ? 1 : 0;
+
+    const int centerDist = std::abs(file * 2 - 7) + std::abs(rank * 2 - 7);
+    int minDist = 14;
+    bool hasPawns = false;
+    Bitboard pawns = ownPawns;
+    while (pawns)
+    {
+        const Square psq = popLeastSignificantBit(pawns);
+        const int p = static_cast<int>(psq);
+        minDist = std::min(minDist, std::abs(file - p % 8) + std::abs(rank - p / 8));
+        hasPawns = true;
+    }
+    const int kingActivityBase = hasPawns ? 1 : 0;
+    const int kingPawnProximity = hasPawns ? (14 - minDist) : 0;
+
+    std::vector<int16_t> trace;
+    trace.reserve(8);
+    trace.push_back(static_cast<int16_t>(shieldCenterCount));
+    trace.push_back(static_cast<int16_t>(shieldSideCount));
+    trace.push_back(static_cast<int16_t>(pressure));
+    trace.push_back(static_cast<int16_t>(openFileCount));
+    trace.push_back(static_cast<int16_t>(noDefenders));
+    trace.push_back(static_cast<int16_t>(kingActivityBase));
+    trace.push_back(static_cast<int16_t>(centerDist));
+    trace.push_back(static_cast<int16_t>(kingPawnProximity));
+
+    return trace;
 }
 
 int KingEvaluation::evaluate(const Board& board, const Bitboards& bitboards, ChessColor color)

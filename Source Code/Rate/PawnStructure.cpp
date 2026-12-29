@@ -21,10 +21,10 @@ namespace
 {
 constexpr int PieceBlockerMaxSquaresMG = 24;
 constexpr int PieceBlockerMaxSquaresEG = 24;
-constexpr int PieceBlockerWeightMG = 26;
-constexpr int PieceBlockerWeightEG = 0;
-constexpr int PieceSpaceWeightMG = 88;
-constexpr int PieceSpaceWeightEG = 92;
+constexpr int PieceBlockerWeightMG = 22;
+constexpr int PieceBlockerWeightEG = 12;
+constexpr int PieceSpaceWeightMG = 74;
+constexpr int PieceSpaceWeightEG = 0;
 constexpr int MaxGamePhase = 24;
 constexpr Bitboard CenterFiles = 0x3C3C3C3C3C3C3C3CULL;
 }
@@ -87,6 +87,40 @@ std::pair<int, int> PawnStructureEvaluation::evaluatePair(const Board& /*board*/
     const int spaceEG = spaceSquares * PieceSpaceWeightEG;
 
     return {blockerMG + spaceMG, blockerEG + spaceEG};
+}
+
+std::vector<int16_t> PawnStructureEvaluation::getTexelFeatureTrace(const Board& /*board*/, const Bitboards& bitboards, ChessColor color)
+{
+    const int enemyIdx = 1 - Bitboards::indexOf(color);
+    const Bitboard blockedAttacks = bitboards.bishopBlockedSquares[enemyIdx]
+        | bitboards.rookBlockedSquares[enemyIdx]
+        | bitboards.queenBlockedSquares[enemyIdx]
+        | bitboards.pawnBlockers[enemyIdx];
+    const int blockerSquares = std::min(countBits(blockedAttacks), 24);
+
+    const int ownIdx = Bitboards::indexOf(color);
+    const Bitboard ownAttacks = bitboards.pawnAttacks[ownIdx]
+        | bitboards.knightAttacks[ownIdx]
+        | bitboards.bishopAttacks[ownIdx]
+        | bitboards.rookAttacks[ownIdx]
+        | bitboards.queenAttacks[ownIdx];
+    const Bitboard enemyAttacks = bitboards.pawnAttacks[enemyIdx]
+        | bitboards.knightAttacks[enemyIdx]
+        | bitboards.bishopAttacks[enemyIdx]
+        | bitboards.rookAttacks[enemyIdx]
+        | bitboards.queenAttacks[enemyIdx];
+    Bitboard enemyHalf = 0;
+    const int firstEnemyRank = color == ChessColor::White ? 4 : 0;
+    const int lastEnemyRank = color == ChessColor::White ? 7 : 3;
+    for (int rank = firstEnemyRank; rank <= lastEnemyRank; ++rank)
+        enemyHalf |= 0xFFULL << (rank * 8);
+    const int spaceSquares = countBits(ownAttacks & ~enemyAttacks & enemyHalf & 0x3C3C3C3C3C3C3C3CULL);
+
+    std::vector<int16_t> trace;
+    trace.reserve(2);
+    trace.push_back(static_cast<int16_t>(blockerSquares));
+    trace.push_back(static_cast<int16_t>(spaceSquares));
+    return trace;
 }
 
 int PawnStructureEvaluation::evaluate(const Board& board, const Bitboards& bitboards, ChessColor color)

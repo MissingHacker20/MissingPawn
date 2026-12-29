@@ -12,11 +12,17 @@
 
 #include "Foundation/Bitboards.h"
 
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 class RookEvaluation
 {
 public:
+    static std::pair<int, int> evaluatePair(const Board &board, const Bitboards &bitboards, ChessColor color);
     static int evaluate(const Board& board, const Bitboards& bitboards, ChessColor color);
-    static std::pair<int, int> evaluatePair(const Board& board, const Bitboards& bitboards, ChessColor color);
+
+    static std::vector<int16_t> getTexelFeatureTrace(const Board &board,
+                                                     const Bitboards &bitboards,
+                                                     ChessColor color);
 };

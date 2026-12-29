@@ -384,60 +384,55 @@ bool hasConnectedPassedPawn(const Bitboards& bitboards, ChessColor color, Square
 
 std::pair<int, int> PawnEvaluation::evaluatePair(const Board& /*board*/, const Bitboards& bitboards, ChessColor color)
 {
-    constexpr int PassedBonusBaseMG = 164;
-    constexpr int PassedBonusBaseEG = 244;
-    constexpr int CandidatePassedBonusBaseMG = 0;
-    constexpr int CandidatePassedBonusBaseEG = 5;
-    constexpr int PawnMaterialMG = 992;
-    constexpr int PawnMaterialEG = 1135;
-    constexpr int PassedProgressBonusMG[4] = {191, 360, 559, 750};
-    constexpr int PassedProgressBonusEG[4] = {228, 406, 638, 820};
-    constexpr int PawnProgressPerRankMG = 83;
-    constexpr int PawnProgressPerRankEG = 89;
-    constexpr int CandidatePassedProgressBaseMG = 8;
-    constexpr int CandidatePassedProgressBaseEG = 0;
-    constexpr int MultiplePassedBaseMG = 3;
-    constexpr int MultiplePassedBaseEG = 58;
-    constexpr int PassedPawnLockedPenaltyMG = 120;
-    constexpr int PassedPawnLockedPenaltyEG = 150;
-    constexpr int PassedPawnBlockedPenaltyMG = 89;
-    constexpr int PassedPawnBlockedPenaltyEG = 122;
-    constexpr int ProtectedPassedBonusMG = 100;
-    constexpr int ProtectedPassedBonusEG = 129;
-    constexpr int ConnectedBonusMG = 43;
-    constexpr int ConnectedBonusEG = 0;
-    constexpr int LeverOpportunityWeightMG = 12;
-    constexpr int LeverOpportunityWeightEG = 0;
-    constexpr int PhalanxBonusMG = 131;
-    constexpr int PhalanxBonusEG = 5;
-    constexpr int ProtectedBonusMG = 108;
-    constexpr int ProtectedBonusEG = 0;
-    constexpr int IsolatedPenaltyMG = 80;
-    constexpr int IsolatedPenaltyEG = 0;
-    constexpr int DoubledPenaltyMG = 32;
-    constexpr int DoubledPenaltyEG = 191;
-    constexpr int TripledPenaltyMG = 190;
-    constexpr int TripledPenaltyEG = 193;
-    constexpr int BackwardPenaltyMG = 89;
-    constexpr int BackwardPenaltyEG = 0;
-    constexpr int IslandPenaltyMG = 17;
-    constexpr int IslandPenaltyEG = 0;
-    constexpr int MajorityBonusMG = 89;
-    constexpr int MajorityBonusEG = 144;
-    constexpr int LeverBonusMG = 5;
-    constexpr int LeverBonusEG = 9;
-    constexpr int CentralBonusMG = 16;
-    constexpr int CentralBonusEG = 0;
-    constexpr int ConnectedPassedBonusMG = 141;
-    constexpr int ConnectedPassedBonusEG = 186;
-    constexpr int MutualDefenseBonusMG = 16;
-    constexpr int MutualDefenseBonusEG = 22;
+    constexpr int PassedBonusBaseMG = 74;
+    constexpr int PassedBonusBaseEG = 355;
+    constexpr int CandidatePassedBonusBaseMG = 2;
+    constexpr int CandidatePassedBonusBaseEG = 24;
+    constexpr int PawnMaterialMG = 693;
+    constexpr int PawnMaterialEG = 890;
+    constexpr int PassedProgressBonusMG[4] = {148, 7, 159, 750};
+    constexpr int PassedProgressBonusEG[4] = {320, 789, 1082, 820};
+    constexpr int PawnProgressPerRankMG = 46;
+    constexpr int PawnProgressPerRankEG = 51;
+    constexpr int CandidatePassedProgressBaseMG = -46;
+    constexpr int CandidatePassedProgressBaseEG = -46;
+    constexpr int PassedPawnLockedPenaltyMG = -120;
+    constexpr int PassedPawnLockedPenaltyEG = -150;
+    constexpr int PassedPawnBlockedPenaltyMG = -109;
+    constexpr int PassedPawnBlockedPenaltyEG = -241;
+    constexpr int ProtectedBonusMG = 119;
+    constexpr int ProtectedBonusEG = 70;
+    constexpr int ConnectedBonusMG = 41;
+    constexpr int ConnectedBonusEG = -9;
+    constexpr int LeverOpportunityWeightMG = 16;
+    constexpr int LeverOpportunityWeightEG = -2;
+    constexpr int PhalanxBonusMG = 106;
+    constexpr int PhalanxBonusEG = 19;
+    constexpr int IsolatedPenaltyMG = -97;
+    constexpr int IsolatedPenaltyEG = 20;
+    constexpr int DoubledPenaltyMG = -36;
+    constexpr int DoubledPenaltyEG = -247;
+    constexpr int TripledPenaltyMG = -259;
+    constexpr int TripledPenaltyEG = -206;
+    constexpr int BackwardPenaltyMG = -131;
+    constexpr int BackwardPenaltyEG = -350;
+    constexpr int IslandPenaltyMG = -62;
+    constexpr int IslandPenaltyEG = -54;
+    constexpr int MajorityBonusMG = -255;
+    constexpr int MajorityBonusEG = -430;
+    constexpr int LeverBonusMG = 236;
+    constexpr int LeverBonusEG = 298;
+    constexpr int CentralBonusMG = 87;
+    constexpr int CentralBonusEG = -56;
+    constexpr int ConnectedPassedBonusMG = 152;
+    constexpr int ConnectedPassedBonusEG = 91;
+    constexpr int MutualDefenseBonusMG = 36;
+    constexpr int MutualDefenseBonusEG = 133;
 
     const int idx = Bitboards::indexOf(color);
     int mgScore = 0;
     int egScore = 0;
     std::array<int, 8> pawnsOnFile{};
-    int passedCount = 0;
     int connectedPassedCount = 0;
 
     Bitboard pawns = bitboards.pawns[idx];
@@ -467,7 +462,6 @@ std::pair<int, int> PawnEvaluation::evaluatePair(const Board& /*board*/, const B
 
         if (passedPawn)
         {
-            ++passedCount;
             const int progressIndex = std::min(progress, 7);
             mgScore += PassedBonusBaseMG;
             egScore += PassedBonusBaseEG;
@@ -477,20 +471,15 @@ std::pair<int, int> PawnEvaluation::evaluatePair(const Board& /*board*/, const B
                 egScore += PassedProgressBonusEG[progressIndex - 4];
             }
             // Zablokowany wolny pion jest znacznie mniej praktycznie wart.
-            if (isLockedPawn(bitboards, color, square)) { mgScore -= PassedPawnLockedPenaltyMG; egScore -= PassedPawnLockedPenaltyEG; }
+            if (isLockedPawn(bitboards, color, square)) { mgScore += PassedPawnLockedPenaltyMG; egScore += PassedPawnLockedPenaltyEG; }
             // A blocker or an unsafe promotion route reduces practical value.
             const int forward = color == ChessColor::White ? 1 : -1;
             const int nextRank = rank + forward;
             if (nextRank >= 0 && nextRank < 8 &&
                 getBit(bitboards.allOccupied, static_cast<Square>(nextRank * 8 + file)))
             {
-                mgScore -= PassedPawnBlockedPenaltyMG;
-                egScore -= PassedPawnBlockedPenaltyEG;
-            }
-            if (protectedPawn)
-            {
-                mgScore += ProtectedPassedBonusMG;
-                egScore += ProtectedPassedBonusEG;
+                mgScore += PassedPawnBlockedPenaltyMG;
+                egScore += PassedPawnBlockedPenaltyEG;
             }
         }
 
@@ -508,7 +497,7 @@ std::pair<int, int> PawnEvaluation::evaluatePair(const Board& /*board*/, const B
             egScore += leverOpp * LeverOpportunityWeightEG;
         }
 
-        if (isBackwardPawn(bitboards, color, square)) { mgScore -= BackwardPenaltyMG; egScore -= BackwardPenaltyEG; }
+        if (isBackwardPawn(bitboards, color, square)) { mgScore += BackwardPenaltyMG; egScore += BackwardPenaltyEG; }
 
         if (hasConnectedPassedPawn(bitboards, color, square))
         {
@@ -520,28 +509,23 @@ std::pair<int, int> PawnEvaluation::evaluatePair(const Board& /*board*/, const B
     {
         if (pawnsOnFile[file] > 0 && isIsolatedPawn(pawnsOnFile.data(), file))
         {
-            mgScore -= IsolatedPenaltyMG * pawnsOnFile[file];
-            egScore -= IsolatedPenaltyEG * pawnsOnFile[file];
+            mgScore += IsolatedPenaltyMG * pawnsOnFile[file];
+            egScore += IsolatedPenaltyEG * pawnsOnFile[file];
         }
 
         if (pawnsOnFile[file] > 1)
         {
-            mgScore -= DoubledPenaltyMG * (pawnsOnFile[file] - 1);
-            egScore -= DoubledPenaltyEG * (pawnsOnFile[file] - 1);
+            mgScore += DoubledPenaltyMG * (pawnsOnFile[file] - 1);
+            egScore += DoubledPenaltyEG * (pawnsOnFile[file] - 1);
         }
 
         if (pawnsOnFile[file] >= 3)
         {
-            mgScore -= TripledPenaltyMG;
-            egScore -= TripledPenaltyEG;
+            mgScore += TripledPenaltyMG;
+            egScore += TripledPenaltyEG;
         }
     }
 
-    if (passedCount > 1)
-    {
-        mgScore += passedCount * MultiplePassedBaseMG;
-        egScore += passedCount * MultiplePassedBaseEG;
-    }
     mgScore += connectedPassedCount * (ConnectedPassedBonusMG / 2);
     egScore += connectedPassedCount * (ConnectedPassedBonusEG / 2);
     const int majority = countPawnMajority(bitboards, color);
@@ -554,8 +538,8 @@ std::pair<int, int> PawnEvaluation::evaluatePair(const Board& /*board*/, const B
     const int islands = countPawnIslands(pawnsOnFile.data());
     if (islands > 1)
     {
-        mgScore -= (islands - 1) * IslandPenaltyMG;
-        egScore -= (islands - 1) * IslandPenaltyEG;
+        mgScore += (islands - 1) * IslandPenaltyMG;
+        egScore += (islands - 1) * IslandPenaltyEG;
     }
 
     // Ochrona i połączenie są już uwzględnione przy konkretnych pionach;
@@ -563,6 +547,147 @@ std::pair<int, int> PawnEvaluation::evaluatePair(const Board& /*board*/, const B
     if (majority > 1) { mgScore += MutualDefenseBonusMG / 2; egScore += MutualDefenseBonusEG / 2; }
 
     return {mgScore, egScore};
+}
+
+std::vector<int16_t> PawnEvaluation::getTexelFeatureTrace(const Board& /*board*/, const Bitboards& bitboards, ChessColor color)
+{
+    const int idx = Bitboards::indexOf(color);
+    std::vector<int16_t> trace;
+    trace.reserve(25);
+
+    std::array<int, 8> pawnsOnFile{};
+    int connectedPassedCount = 0;
+    int passedProgressBonus[4] = {0, 0, 0, 0};
+    int candidatePassedProgressSum = 0;
+    int leverOpportunitySum = 0;
+    int isolatedWeighted = 0;
+    int doubledWeighted = 0;
+
+    Bitboard pawns = bitboards.pawns[idx];
+    while (pawns)
+    {
+        const Square square = popLeastSignificantBit(pawns);
+
+        const int file = fileOf(square);
+
+        pawnsOnFile[file]++;
+        const bool protectedPawn = isPawnProtected(bitboards, color, square);
+        const bool passedPawn   = isPassedPawn(bitboards, color, square);
+
+        trace.push_back(static_cast<int16_t>(1)); // placeholder, will be replaced below
+        (void)protectedPawn;
+        (void)passedPawn;
+    }
+    (void)trace;
+
+    // Recompute cleanly: count each term separately
+    trace.clear();
+    int pawnCount = 0;
+    int progressSum = 0;
+    int centralCount = 0;
+    int protectedCount = 0;
+    int phalanxCount = 0;
+    int connectedCount = 0;
+    int passedCount2 = 0;
+    int passedLockedCount = 0;
+    int passedBlockedCount = 0;
+    int candidatePassedCount = 0;
+    int pawnLeverCount = 0;
+    int backwardCount = 0;
+
+    pawns = bitboards.pawns[idx];
+    while (pawns)
+    {
+        const Square square = popLeastSignificantBit(pawns);
+        const int file = fileOf(square);
+        const int rank = rankOf(square);
+        const int progress = pawnProgress(color, square);
+
+        const bool protectedPawn = isPawnProtected(bitboards, color, square);
+        const bool passedPawn   = isPassedPawn(bitboards, color, square);
+
+        ++pawnCount;
+        progressSum += progress;
+
+        if (isCentralPawn(square)) ++centralCount;
+        if (protectedPawn) ++protectedCount;
+        if (isPhalanxPawn(bitboards, color, file, rank)) ++phalanxCount;
+        else if (hasNeighborPawn(bitboards, color, file, rank)) ++connectedCount;
+
+        if (passedPawn)
+        {
+            ++passedCount2;
+            const int progressIndex = std::min(progress, 7);
+            if (progressIndex >= 4)
+                ++passedProgressBonus[progressIndex - 4];
+            if (isLockedPawn(bitboards, color, square)) ++passedLockedCount;
+            const int forward = color == ChessColor::White ? 1 : -1;
+            const int nextRank = rank + forward;
+            if (nextRank >= 0 && nextRank < 8 &&
+                getBit(bitboards.allOccupied, static_cast<Square>(nextRank * 8 + file)))
+                ++passedBlockedCount;
+        }
+
+        if (isCandidatePassedPawn(bitboards, color, square))
+        {
+            ++candidatePassedCount;
+            candidatePassedProgressSum += std::max(0, progress - 2);
+        }
+
+        if (isPawnLever(bitboards, color, square)) ++pawnLeverCount;
+        leverOpportunitySum += leverOpportunityScore(bitboards, color, square);
+
+        if (isBackwardPawn(bitboards, color, square)) ++backwardCount;
+
+        if (hasConnectedPassedPawn(bitboards, color, square))
+            ++connectedPassedCount;
+    }
+
+    for (int file = 0; file < 8; ++file)
+    {
+        if (pawnsOnFile[file] > 0 && isIsolatedPawn(pawnsOnFile.data(), file))
+            isolatedWeighted += pawnsOnFile[file];
+        if (pawnsOnFile[file] > 1)
+            doubledWeighted += pawnsOnFile[file] - 1;
+    }
+
+    const int majority = countPawnMajority(bitboards, color);
+    const int islands = countPawnIslands(pawnsOnFile.data());
+
+    trace.push_back(static_cast<int16_t>(pawnCount));           // 0: pawn material count
+    trace.push_back(static_cast<int16_t>(progressSum));         // 1: pawn progress sum
+    trace.push_back(static_cast<int16_t>(centralCount));        // 2: central pawn count
+    trace.push_back(static_cast<int16_t>(protectedCount));      // 3: protected pawn count
+    trace.push_back(static_cast<int16_t>(phalanxCount));        // 4: phalanx count
+    trace.push_back(static_cast<int16_t>(connectedCount));      // 5: connected pawn count
+    trace.push_back(static_cast<int16_t>(passedCount2));        // 6: passed pawn count
+    trace.push_back(static_cast<int16_t>(passedProgressBonus[0])); // 7: passed progress rank 4
+    trace.push_back(static_cast<int16_t>(passedProgressBonus[1])); // 8: passed progress rank 5
+    trace.push_back(static_cast<int16_t>(passedProgressBonus[2])); // 9: passed progress rank 6
+    trace.push_back(static_cast<int16_t>(passedProgressBonus[3])); // 10: passed progress rank 7
+    trace.push_back(static_cast<int16_t>(passedLockedCount));   // 11: passed locked penalty
+    trace.push_back(static_cast<int16_t>(passedBlockedCount));  // 12: passed blocked penalty
+    trace.push_back(static_cast<int16_t>(candidatePassedCount)); // 13: candidate passed (was 14)
+    trace.push_back(static_cast<int16_t>(candidatePassedProgressSum)); // 15: candidate passed progress sum
+    trace.push_back(static_cast<int16_t>(pawnLeverCount));      // 16: pawn lever count
+    trace.push_back(static_cast<int16_t>(leverOpportunitySum)); // 17: lever opportunity sum
+    trace.push_back(static_cast<int16_t>(backwardCount));       // 18: backward pawn count
+    trace.push_back(static_cast<int16_t>(connectedPassedCount)); // 19: connected passed count
+    trace.push_back(static_cast<int16_t>(isolatedWeighted));    // 20: isolated weighted
+    trace.push_back(static_cast<int16_t>(doubledWeighted));     // 21: doubled weighted
+    trace.push_back(static_cast<int16_t>(pawnsOnFile[0] >= 3 ? 1 : 0) +
+                    (pawnsOnFile[1] >= 3 ? 1 : 0) +
+                    (pawnsOnFile[2] >= 3 ? 1 : 0) +
+                    (pawnsOnFile[3] >= 3 ? 1 : 0) +
+                    (pawnsOnFile[4] >= 3 ? 1 : 0) +
+                    (pawnsOnFile[5] >= 3 ? 1 : 0) +
+                    (pawnsOnFile[6] >= 3 ? 1 : 0) +
+                    (pawnsOnFile[7] >= 3 ? 1 : 0));            // 22: tripled count
+    trace.push_back(static_cast<int16_t>(std::min(3, majority))); // 23: majority bonus
+    trace.push_back(static_cast<int16_t>(islands > 1 ? islands - 1 : 0)); // 25: island penalty
+    trace.push_back(static_cast<int16_t>(majority > 1 ? 1 : 0)); // 26: mutual defense
+
+    return trace;
 }
 
 int PawnEvaluation::evaluate(const Board& board, const Bitboards& bitboards, ChessColor color)

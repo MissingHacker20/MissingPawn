@@ -75,22 +75,22 @@ bool bishopQueenBattery(const Bitboards& b, ChessColor color, Square bishop)
 
 std::pair<int, int> BishopEvaluation::evaluatePair(const Board& /*board*/, const Bitboards& bitboards, ChessColor color)
 {
-    constexpr int MaterialMG = 3470;
-    constexpr int MaterialEG = 3475;
-    constexpr int BishopPairBonusMG = 406;
-    constexpr int BishopPairBonusEG = 268;
-    constexpr int BishopPairOpenSquareBonusMG = 36;
-    constexpr int BishopPairOpenSquareBonusEG = 5;
-    constexpr int FianchettoBonusMG = 161;
-    constexpr int FianchettoBonusEG = 54;
-    constexpr int LongDiagBonusMG = 117;
-    constexpr int LongDiagBonusEG = 122;
+    constexpr int MaterialMG = 4006;
+    constexpr int MaterialEG = 3285;
+    constexpr int BishopPairBonusMG = 329;
+    constexpr int BishopPairBonusEG = 114;
+    constexpr int BishopPairOpenSquareBonusMG = 31;
+    constexpr int BishopPairOpenSquareBonusEG = 12;
+    constexpr int FianchettoBonusMG = 144;
+    constexpr int FianchettoBonusEG = 24;
+    constexpr int LongDiagBonusMG = 123;
+    constexpr int LongDiagBonusEG = 131;
     constexpr int CenterBonusMG = 198;
     constexpr int CenterBonusEG = 162;
-    constexpr int CenterDistanceWeightMG = 8;
-    constexpr int CenterDistanceWeightEG = 0;
-    constexpr int BishopBatteryBonusMG = 128;
-    constexpr int BishopBatteryBonusEG = 112;
+    constexpr int CenterDistanceWeightMG = 2;
+    constexpr int CenterDistanceWeightEG = -2;
+    constexpr int BishopBatteryBonusMG = 22;
+    constexpr int BishopBatteryBonusEG = 144;
     constexpr int BishopMobilityMaxMG = 13;
     constexpr int BishopMobilityMaxEG = 13;
     // Mobility is tuned independently for middlegame and endgame.
@@ -167,6 +167,57 @@ std::pair<int, int> BishopEvaluation::evaluatePair(const Board& /*board*/, const
     }
 
     return {mgScore, egScore};
+}
+
+std::vector<int16_t> BishopEvaluation::getTexelFeatureTrace(const Board& /*board*/, const Bitboards& bitboards, ChessColor color)
+{
+    const int idx = Bitboards::indexOf(color);
+    std::vector<int16_t> trace;
+    trace.reserve(8);
+
+    int bishopCount = 0;
+    int mobilitySum = 0;
+    int fianchettoCount = 0;
+    int longDiagCount = 0;
+    int centerDistSum = 0;
+    int batteryCount = 0;
+
+    Bitboard bishops = bitboards.bishops[idx];
+    while (bishops)
+    {
+        const Square square = popLeastSignificantBit(bishops);
+        const int index = static_cast<int>(square);
+        const int file = index % 8;
+        const int rank = index / 8;
+
+        ++bishopCount;
+
+        const int mobility = countBishopMobility(bitboards, color, square);
+        mobilitySum += mobility;
+
+        if (isFianchetto(bitboards, color, file, rank)) ++fianchettoCount;
+        if (isLongDiagonalBishop(file, rank)) ++longDiagCount;
+
+        const double centerDist = std::abs(file - 3.5) + std::abs(rank - 3.5);
+        centerDistSum += static_cast<int>(centerDist * 10);
+
+        if (bishopQueenBattery(bitboards, color, square) && mobility >= 5) ++batteryCount;
+    }
+
+    const int hasPair = bishopCount >= 2 ? 1 : 0;
+    const int openSquares = 64 - countBits(bitboards.allOccupied);
+    const int pairOpenSquares = hasPair ? std::min(120, openSquares) : 0;
+
+    trace.push_back(static_cast<int16_t>(bishopCount));
+    trace.push_back(static_cast<int16_t>(mobilitySum));
+    trace.push_back(static_cast<int16_t>(fianchettoCount));
+    trace.push_back(static_cast<int16_t>(longDiagCount));
+    trace.push_back(static_cast<int16_t>(centerDistSum));
+    trace.push_back(static_cast<int16_t>(hasPair));
+    trace.push_back(static_cast<int16_t>(pairOpenSquares));
+    trace.push_back(static_cast<int16_t>(batteryCount));
+
+    return trace;
 }
 
 int BishopEvaluation::evaluate(const Board& board, const Bitboards& bitboards, ChessColor color)

@@ -16,4 +16,13 @@ class TacticsEvaluation
 public:
     // Wynik netto w milipionach (biały - czarny).
     static int evaluate(const Board &board);
+
+    // Liczba wiszących figur dla danego koloru (SEE > 0).
+    static int countHangingPieces(const Board &board, ChessColor color);
+
+    // Liczba atakowanych ale bezpiecznych figur dla danego koloru (SEE <= 0).
+    static int countAttackedPieces(const Board &board, ChessColor color);
+
+    // Liczba widełek dla danego koloru.
+    static int countForks(const Board &board, ChessColor color);
 };

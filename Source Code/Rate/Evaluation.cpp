@@ -20,6 +20,15 @@
 #include "Rate/Rook.h"
 #include "Rate/Tactics.h"
 
+namespace {
+constexpr int HangingWeightMG = 36;
+constexpr int HangingWeightEG = 88;
+constexpr int AttackedWeightMG = -20;
+constexpr int AttackedWeightEG = -9;
+constexpr int ForkWeightMG = 104;
+constexpr int ForkWeightEG = -80;
+}
+
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -143,37 +152,123 @@ ScorePair evaluateColor(const Board& board, const Bitboards& bitboards, ChessCol
 }
 }
 
+bool Evaluation::getTexelTrace(const Board& board, int& scoreWithoutTactics,
+                               int& tacticalScore, int& phase)
+{
+    const Bitboards bitboards = Bitboards::computeHeavy(board);
+    phase = gamePhase(bitboards);
+    const ScorePair white = evaluateColor(board, bitboards, ChessColor::White);
+    const ScorePair black = evaluateColor(board, bitboards, ChessColor::Black);
+    const ScorePair pst = evaluatePst(board, bitboards);
+    scoreWithoutTactics = taperedScore(
+        {white.mg - black.mg + pst.mg, white.eg - black.eg + pst.eg}, phase);
+    tacticalScore = TacticsEvaluation::evaluate(board);
+    return true;
+}
+
+std::vector<int16_t> Evaluation::getTexelFeatureTrace(const Board& board,
+                                                      const Bitboards& bitboards)
+{
+    std::vector<int16_t> trace;
+    trace.reserve(68);
+
+    // Helper: append signed (white - black) coefficients from a per-color trace
+    auto appendSigned = [&](const std::vector<int16_t>& white,
+                            const std::vector<int16_t>& black)
+    {
+        for (size_t i = 0; i < white.size(); ++i)
+            trace.push_back(static_cast<int16_t>(white[i] - black[i]));
+    };
+
+    // Pawn terms (25)
+    appendSigned(PawnEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::White),
+                 PawnEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::Black));
+
+    // Knight terms (6)
+    appendSigned(KnightEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::White),
+                 KnightEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::Black));
+
+    // Bishop terms (8)
+    appendSigned(BishopEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::White),
+                 BishopEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::Black));
+
+    // Rook terms (11)
+    appendSigned(RookEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::White),
+                 RookEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::Black));
+
+    // Queen terms (5)
+    appendSigned(QueenEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::White),
+                 QueenEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::Black));
+
+    // King terms (8)
+    appendSigned(KingEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::White),
+                 KingEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::Black));
+
+    // Pawn structure terms (2)
+    appendSigned(PawnStructureEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::White),
+                 PawnStructureEvaluation::getTexelFeatureTrace(board, bitboards, ChessColor::Black));
+
+    // Tactics (3): hanging pieces, attacked-but-safe pieces, forks (white - black)
+    const int hangingCount = TacticsEvaluation::countHangingPieces(board, ChessColor::White)
+                           - TacticsEvaluation::countHangingPieces(board, ChessColor::Black);
+    const int attackedCount = TacticsEvaluation::countAttackedPieces(board, ChessColor::White)
+                            - TacticsEvaluation::countAttackedPieces(board, ChessColor::Black);
+    const int forkCount = TacticsEvaluation::countForks(board, ChessColor::White)
+                        - TacticsEvaluation::countForks(board, ChessColor::Black);
+    trace.push_back(static_cast<int16_t>(hangingCount));
+    trace.push_back(static_cast<int16_t>(attackedCount));
+    trace.push_back(static_cast<int16_t>(forkCount));
+
+    return trace;
+}
+
+int Evaluation::getTexelFeatureCount()
+{
+    return 68;
+}
+
 int Evaluation::evaluate(const Board& board)
 {
     // Bitboardy liczone JEDEN raz na całą ocenę - na podstawie danych już
     // wygenerowanych przez silnik (Board, AttackTables, CheckInfo).
     const Bitboards bitboards = Bitboards::computeHeavy(board);
 
-    // Ocena taktyczna (SEE / wiszące figury) jest liczona JEDEN raz
-    // dla całej planszy i zwraca wynik netto (biały - czarny), co
-    // połowę kosztu w porównaniu do wywoływania jej osobno dla
-    // każdego koloru.
-    const int tactical = TacticsEvaluation::evaluate(board);
+    const int hangingCount = TacticsEvaluation::countHangingPieces(board, ChessColor::White)
+                           - TacticsEvaluation::countHangingPieces(board, ChessColor::Black);
+    const int attackedCount = TacticsEvaluation::countAttackedPieces(board, ChessColor::White)
+                            - TacticsEvaluation::countAttackedPieces(board, ChessColor::Black);
+    const int forkCount = TacticsEvaluation::countForks(board, ChessColor::White)
+                        - TacticsEvaluation::countForks(board, ChessColor::Black);
+    const int tactical = hangingCount * HangingWeightMG + attackedCount * AttackedWeightMG + forkCount * ForkWeightMG;
 
     const int phase = gamePhase(bitboards);
     const ScorePair white = evaluateColor(board, bitboards, ChessColor::White);
     const ScorePair black = evaluateColor(board, bitboards, ChessColor::Black);
     const ScorePair pst = evaluatePst(board, bitboards);
+    const int tacticalEG = hangingCount * HangingWeightEG + attackedCount * AttackedWeightEG + forkCount * ForkWeightEG;
     const ScorePair total{
         white.mg - black.mg + pst.mg + tactical,
-        white.eg - black.eg + pst.eg + tactical};
+        white.eg - black.eg + pst.eg + tacticalEG};
     return taperedScore(total, phase);
 }
 
 int Evaluation::evaluate(const Board& board, const Bitboards& bitboards)
 {
-    const int tactical = TacticsEvaluation::evaluate(board);
+    const int hangingCount = TacticsEvaluation::countHangingPieces(board, ChessColor::White)
+                           - TacticsEvaluation::countHangingPieces(board, ChessColor::Black);
+    const int attackedCount = TacticsEvaluation::countAttackedPieces(board, ChessColor::White)
+                            - TacticsEvaluation::countAttackedPieces(board, ChessColor::Black);
+    const int forkCount = TacticsEvaluation::countForks(board, ChessColor::White)
+                        - TacticsEvaluation::countForks(board, ChessColor::Black);
+    const int tactical = hangingCount * HangingWeightMG + attackedCount * AttackedWeightMG + forkCount * ForkWeightMG;
+
     const int phase = gamePhase(bitboards);
     const ScorePair white = evaluateColor(board, bitboards, ChessColor::White);
     const ScorePair black = evaluateColor(board, bitboards, ChessColor::Black);
     const ScorePair pst = evaluatePst(board, bitboards);
+    const int tacticalEG = hangingCount * HangingWeightEG + attackedCount * AttackedWeightEG + forkCount * ForkWeightEG;
     const ScorePair total{
         white.mg - black.mg + pst.mg + tactical,
-        white.eg - black.eg + pst.eg + tactical};
+        white.eg - black.eg + pst.eg + tacticalEG};
     return taperedScore(total, phase);
 }

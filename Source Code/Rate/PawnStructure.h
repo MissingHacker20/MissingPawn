@@ -12,7 +12,9 @@
 
 #include "Foundation/Bitboards.h"
 
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 class PawnStructureEvaluation
 {
@@ -24,4 +26,8 @@ public:
     static int PieceSpace(const Board& board, const Bitboards& bitboards, ChessColor color);
 
     static Bitboard getAffectedPawns(const Board& board, const Move& move);
+
+    static std::vector<int16_t> getTexelFeatureTrace(const Board& board,
+                                                     const Bitboards& bitboards,
+                                                     ChessColor color);
 };
